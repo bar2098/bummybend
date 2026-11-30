@@ -1,0 +1,5 @@
+wgpu
+glfw
+numpy
+imgui-bundle
+rendercanvas

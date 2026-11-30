@@ -1,0 +1,19 @@
+# Python environment (rebuilt by run.sh from requirements.txt)
+.venv/
+__pycache__/
+*.pyc
+
+# Test videos and captures
+media/
+*.mp4
+*.mkv
+*.webm
+
+# Local scratch
+.shot.png
+
+# Local only: Deck system helpers, dev tools, Claude Code conversation
+deck/
+requirements-dev.txt
+claude-session/
+claude-session.tgz
