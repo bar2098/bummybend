@@ -2,11 +2,19 @@
 # Start bummybend inside the project's venv (creates it on first run).
 set -e
 cd "$(dirname "$0")"
-if [ ! -x .venv/bin/python ]; then
-  python3 -m venv .venv
+# bummybend runs on Python 3.12 on every system (python-rtmidi, for MIDI, has no 3.13 builds yet).
+# uv fetches a private Python 3.12 into its cache: nothing system-wide is installed or changed.
+PY=3.12
+UV=.tools/bin/uv
+if [ ! -x "$UV" ]; then
+  python3 -m venv .tools && .tools/bin/pip install -q --disable-pip-version-check uv
+fi
+if ! .venv/bin/python -c "import sys; sys.exit(sys.version_info[:2] != (3, 12))" 2>/dev/null; then
+  rm -rf .venv
+  "$UV" venv -q --python "$PY" .venv
 fi
 if [ -s requirements.txt ]; then
-  .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
+  "$UV" pip install -q --python .venv/bin/python -r requirements.txt
 fi
 
 # Hold the GPU at full clock while bummybend runs, back to normal on exit (see deck/README-gpu.txt).

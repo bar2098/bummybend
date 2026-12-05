@@ -3,3 +3,5 @@ glfw
 numpy
 imgui-bundle
 rendercanvas
+mido
+python-rtmidi

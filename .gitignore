@@ -1,5 +1,6 @@
 # Python environment (rebuilt by run.sh from requirements.txt)
 .venv/
+.tools/
 __pycache__/
 *.pyc
 
