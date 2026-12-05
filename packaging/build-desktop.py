@@ -2,7 +2,7 @@
 
     python packaging/build-desktop.py [version]
 
-Run it with the Python that has bummybend's requirements plus: pyinstaller pillow imageio-ffmpeg
+Run it with the Python that has requirements.txt + packaging/requirements-build.txt installed
 (imageio-ffmpeg bundles an ffmpeg, used when the system has none). Output goes to dist/, zipped.
 Linux uses packaging/linux/build-appimage.sh instead.
 """

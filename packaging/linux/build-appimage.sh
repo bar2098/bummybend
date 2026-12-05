@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build dist/bummybend-<version>-x86_64.AppImage: one file holding a relocatable Python 3.12, bummybend,
-# all its Python packages and a static ffmpeg. Runs on any recent x86_64 Linux (SteamOS, Ubuntu, Fedora...).
+# all its Python packages and a static ffmpeg (from imageio-ffmpeg, pinned and hash-checked by the installer). Runs on any recent x86_64 Linux (SteamOS, Ubuntu, Fedora...).
 #
-#   packaging/linux/build-appimage.sh            (needs: uv, curl, tar, xz)
+#   packaging/linux/build-appimage.sh            (needs: uv, curl, sha256sum)
 #
 # Uses the host's GPU driver (Vulkan) and audio; nothing is installed on the build machine outside build/.
 set -euo pipefail
@@ -27,7 +27,8 @@ find "$APPDIR/usr/python" -name EXTERNALLY-MANAGED -delete
 APY="$APPDIR/usr/python/bin/python3"
 
 echo "== Python packages"
-"$UV" pip install --python "$APY" --break-system-packages -r requirements.txt
+"$UV" pip install --python "$APY" --break-system-packages -r requirements.txt \
+  "$(grep '^imageio-ffmpeg' packaging/requirements-build.txt)"
 
 echo "== bummybend"
 cp -r bummybend "$APPDIR/usr/app/"
@@ -35,11 +36,9 @@ cp -r bummybend "$APPDIR/usr/app/"
 "$APY" -m compileall -q "$APPDIR/usr/app" "$APPDIR/usr/python/lib" || true
 
 echo "== ffmpeg (static, used only if the system has none)"
-FF="$BUILD/ffmpeg.tar.xz"
-[ -s "$FF" ] || curl -fL -o "$FF" \
-  https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
-tar -xJf "$FF" -C "$BUILD" --wildcards '*/bin/ffmpeg' --strip-components=2 -O > "$APPDIR/usr/bin/ffmpeg"
-chmod +x "$APPDIR/usr/bin/ffmpeg"
+ln -s "../python/$("$APY" -c 'import imageio_ffmpeg, os, sys; print(os.path.relpath(imageio_ffmpeg.get_ffmpeg_exe(), sys.prefix))')" \
+  "$APPDIR/usr/bin/ffmpeg"
+"$APPDIR/usr/bin/ffmpeg" -hide_banner -version | head -1
 
 echo "== AppDir files"
 cp packaging/bummybend.png "$APPDIR/bummybend.png"
@@ -64,9 +63,14 @@ RUN
 chmod +x "$APPDIR/AppRun"
 
 echo "== AppImage"
-TOOL="$BUILD/appimagetool"
-[ -x "$TOOL" ] || { curl -fL -o "$TOOL" \
-  https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage; chmod +x "$TOOL"; }
+# appimagetool, pinned to a release and checked against its known SHA-256 before it runs
+TOOL_VERSION=1.9.1
+TOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+TOOL="$BUILD/appimagetool-$TOOL_VERSION"
+[ -s "$TOOL" ] || curl -fL -o "$TOOL" \
+  "https://github.com/AppImage/appimagetool/releases/download/$TOOL_VERSION/appimagetool-x86_64.AppImage"
+echo "$TOOL_SHA256  $TOOL" | sha256sum -c -
+chmod +x "$TOOL"
 rm -f "$OUT/bummybend-$VERSION-$ARCH.AppImage"     # unlink first: an older copy may be running
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$ARCH "$TOOL" --no-appstream "$APPDIR" "$OUT/bummybend-$VERSION-$ARCH.AppImage"
 echo "built $OUT/bummybend-$VERSION-$ARCH.AppImage"
