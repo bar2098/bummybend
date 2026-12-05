@@ -5,9 +5,14 @@ cd "$(dirname "$0")"
 # bummybend runs on Python 3.12 on every system (python-rtmidi, for MIDI, has no 3.13 builds yet).
 # uv fetches a private Python 3.12 into its cache: nothing system-wide is installed or changed.
 PY=3.12
-UV=.tools/bin/uv
+UV="$(command -v uv || echo .tools/bin/uv)"
 if [ ! -x "$UV" ]; then
-  python3 -m venv .tools && .tools/bin/pip install -q --disable-pip-version-check uv
+  # any Python 3 can bootstrap uv; prefer a newer one (old pips can't install it)
+  BOOT="$(command -v python3.13 || command -v python3.12 || command -v python3)"
+  rm -rf .tools
+  "$BOOT" -m venv .tools
+  .tools/bin/python -m pip install -q --disable-pip-version-check --upgrade pip
+  .tools/bin/python -m pip install -q --disable-pip-version-check uv
 fi
 if ! .venv/bin/python -c "import sys; sys.exit(sys.version_info[:2] != (3, 12))" 2>/dev/null; then
   rm -rf .venv

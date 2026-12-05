@@ -1,0 +1,95 @@
+# Tests every push on Linux, macOS and Windows, and builds the desktop apps:
+#   Linux    bummybend-<version>-x86_64.AppImage
+#   macOS    bummybend-<version>-macos-arm64.zip   (bummybend.app)
+#   Windows  bummybend-<version>-windows-x64.zip   (bummybend\bummybend.exe)
+# Each packaged build runs `--selftest` (every effect on the GPU + its bundled ffmpeg) before upload.
+# Pushing a tag like v0.2.0 also publishes them as a GitHub Release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Software Vulkan driver (no GPU on CI runners)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libasound2 ffmpeg
+      - name: Install
+        run: uv pip install -r requirements.txt imageio-ffmpeg
+      - name: Tests
+        run: uv run --no-project python -m unittest discover -v tests
+      - name: Self-test
+        run: uv run --no-project python -m bummybend --selftest
+
+  linux-appimage:
+    needs: test
+    runs-on: ubuntu-22.04          # older glibc = runs on more Linux systems
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libfuse2
+      - name: Build AppImage
+        run: VERSION=$(git describe --tags --always) packaging/linux/build-appimage.sh
+      - name: Self-test the AppImage
+        run: APPIMAGE_EXTRACT_AND_RUN=1 dist/*.AppImage --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bummybend-linux-x86_64
+          path: dist/*.AppImage
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.AppImage
+
+  desktop:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv pip install -r requirements.txt pyinstaller pillow imageio-ffmpeg
+      - name: Build
+        shell: bash
+        run: uv run --no-project python packaging/build-desktop.py "$(git describe --tags --always)"
+      - name: Self-test the macOS app
+        if: runner.os == 'macOS'
+        run: dist/bummybend.app/Contents/MacOS/bummybend --selftest
+      - name: Self-test the Windows exe
+        if: runner.os == 'Windows'
+        shell: bash
+        run: dist/bummybend/bummybend.exe --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bummybend-${{ runner.os }}
+          path: dist/*.zip
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip

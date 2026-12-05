@@ -18,3 +18,7 @@ deck/
 requirements-dev.txt
 claude-session/
 claude-session.tgz
+
+# Packaging output
+build/
+dist/

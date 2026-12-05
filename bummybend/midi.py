@@ -33,7 +33,7 @@ def control_label(key):
 
 
 class Midi:
-    def __init__(self):
+    def __init__(self, watch=True):
         self.bindings = {}               # control -> target
         self.learning = None             # target waiting for a control to be moved
         self.learned = None              # (target, control) just learned, for the UI to show
@@ -48,7 +48,7 @@ class Midi:
         self.latched = set()             # faders/knobs ignored until they come back to zero (after KILL ALL)
         self.only = ""                   # listen to this controller only ("" = every connected controller)
         self._stop = False
-        if mido:
+        if mido and watch:                 # watch=False: no devices (tests)
             threading.Thread(target=self._watch, daemon=True).start()
 
     # ---- devices ------------------------------------------------------------

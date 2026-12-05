@@ -17,6 +17,16 @@ import time
 import zlib
 from pathlib import Path
 
+# macOS: imgui-bundle ships its own GLFW; make pyGLFW load that same library, or two copies of GLFW's
+# Objective-C classes end up in one process (and can crash).
+if sys.platform == "darwin" and "PYGLFW_LIBRARY" not in os.environ:
+    import importlib.util
+    _ib = importlib.util.find_spec("imgui_bundle")
+    if _ib and _ib.submodule_search_locations:
+        _lib = Path(list(_ib.submodule_search_locations)[0]) / "libglfw.3.dylib"
+        if _lib.exists():
+            os.environ["PYGLFW_LIBRARY"] = str(_lib)
+
 import glfw
 import numpy as np
 
@@ -42,6 +52,9 @@ SNAPS = Path.home() / "Pictures" / "bummybend"
 MIDI_FILE = STATE.parent / "midi.json"
 SCENES = STATE.parent / "scenes"
 # Patch keys that belong to this machine / this moment, not to a look: never saved in or loaded from a scene.
+# Bindings shipped with bummybend, used the first time a known controller is plugged in (no saved bindings yet).
+DEFAULT_BINDINGS = {"midi mix": "akai-midi-mix.json"}
+BINDINGS_DIR = Path(__file__).resolve().parent.parent / "bindings"
 NOT_IN_SCENE = {"midi_in", "ui_zoom", "capmode", "out_monitor", "ui_monitor", "audio_in", "src2", "freeze", "res"}
 
 STRIP_W = 150
@@ -185,6 +198,8 @@ class App:
         self.ui.request_draw(self.imgui.render)
         self.ui.add_event_handler(self.on_key_ui, "key_down")
         self.ui.add_event_handler(self.on_close, "close")
+        if args.scene:                        # after the source is open: a scene may restart it
+            self.load_scene(args.scene)
         # With a second screen plugged in, the output goes fullscreen on it (or wherever it was last put)
         # once it has drawn its first frames (going fullscreen before that stalls it); controls stay a window.
         self.screen = {"out": None, "ui": None}
@@ -231,15 +246,17 @@ class App:
         return self.costs["base"] + sum(fx[e] for e in on if e not in SPECTRAL) + (max(spec) if spec else 0.0)
 
     def default_source(self):
-        if self.devices:
-            return self.devices[0][1]
-        for label, path in self.files:
-            if "costa-rica" in label:
-                return path
-        return self.files[0][1] if self.files else ""
+        # a capture card if there is one: on macOS / Windows skip built-in cameras and screen capture
+        not_cards = ("camera", "capture screen", "desk view", "facetime", "obs virtual")
+        cards = [t for label, t in self.devices if not any(w in label.lower() for w in not_cards)]
+        if cards:
+            return cards[0]
+        if self.files:
+            return self.files[0][1]
+        return self.devices[0][1] if self.devices else ""
 
     def cap_mode(self, target):
-        if not target.startswith("/dev/"):
+        if not target.startswith("/dev/"):    # capture modes: V4L2 only
             return None
         if self.P.get("capmode"):
             try:
@@ -371,6 +388,8 @@ class App:
 
     def draw_output(self):
         P = self.P
+        if not self.midi.bindings and not MIDI_FILE.exists():
+            self.default_bindings()
         self.midi.process(P, self.action, self.toggle_fx)
         self.midi.update_lights(P)
         if self.midi.changed:
@@ -545,6 +564,19 @@ class App:
             self.status = f"zoom not available: {e}"
             return
         self.P["ui_zoom"] = round(z, 2)
+
+    def default_bindings(self):
+        """First run with a known controller: load the bindings bummybend ships for it."""
+        for name in self.midi.names():
+            for key, file in DEFAULT_BINDINGS.items():
+                if key in name.lower() and (BINDINGS_DIR / file).exists():
+                    try:
+                        self.midi.load(BINDINGS_DIR / file)
+                        self.status = f"loaded the default bindings for {name.split(':')[0]}"
+                        self.kill()               # latch the new faders too
+                    except (OSError, ValueError) as e:
+                        self.status = f"could not load {file}: {e}"
+                    return
 
     def toggle_fx(self, eid):
         self.P[eid] = 0.0 if self.P[eid] > 0 else 1.0
@@ -980,7 +1012,7 @@ class App:
         imgui.dummy(imgui.ImVec2(1, 6))
         imgui.text_colored(imgui.ImVec4(0.6, 1, 0.9, 1), "VIDEOS  (loop in real time)")
         imgui.same_line()
-        imgui.text_colored(imgui.ImVec4(0.6, 0.6, 0.6, 1), "from bummybend/media, ~/Videos, ~/Downloads")
+        imgui.text_colored(imgui.ImVec4(0.6, 0.6, 0.6, 1), "from the media folder and " + ("~/Movies" if sys.platform == "darwin" else "~/Videos, ~/Downloads"))
         imgui.begin_child("files", imgui.ImVec2(0, -46))
         if slot2 and imgui.selectable("  (none)", not current, 0, row)[0]:
             pick = ""
@@ -991,6 +1023,10 @@ class App:
             imgui.text_colored(imgui.ImVec4(0.7, 0.7, 0.7, 1), "  no videos found")
         imgui.end_child()
         imgui.separator()
+        if self.toggle("OPEN VIDEO FILE...", False, (0.25, 0.75, 0.65), (200, 34)):
+            self.file_dialog("video", "Open a video", Path.home())
+            imgui.close_current_popup()
+        imgui.same_line()
         if self.toggle("RESCAN", False, OFF, (120, 34)):
             self.refresh_sources()
         imgui.same_line()
@@ -1043,7 +1079,8 @@ class App:
         """Native file dialog (Windows, macOS, Linux) that doesn't block the output: polled each frame."""
         try:
             from imgui_bundle import portable_file_dialogs as pfd
-            filters = ["bummybend files", "*.json", "All files", "*"]
+            filters = (["Videos", "*.mp4 *.mkv *.mov *.webm *.avi *.m4v", "All files", "*"] if kind == "video"
+                       else ["bummybend files", "*.json", "All files", "*"])
             d = pfd.save_file(title, str(default), filters) if kind.startswith("export") else \
                 pfd.open_file(title, str(default), filters)
             self._dialog = (kind, d)
@@ -1075,6 +1112,13 @@ class App:
             elif kind == "import":
                 self.midi.load(path)
                 self.status = f"imported bindings from {path.name}"
+            elif kind == "video":
+                if self.input_slot == "src2":
+                    self.P["src2"] = str(path)
+                    self.open_source2()
+                else:
+                    self.P["capmode"] = ""
+                    self.open_source(str(path))
         except (OSError, ValueError) as e:
             self.status = f"{kind} failed: {e}"
 
@@ -1211,9 +1255,10 @@ class App:
 
 def main():
     ap = argparse.ArgumentParser(description="bummybend: live databending")
-    ap.add_argument("--source", help="/dev/videoN or a video file (loops in real time)")
+    ap.add_argument("--source", help="/dev/videoN, avfoundation:NAME, dshow:NAME, or a video file (loops)")
     ap.add_argument("--res", choices=RESOLUTIONS, help="bend resolution")
     ap.add_argument("--monitor", type=int, default=None, help="monitor index for fullscreen output")
+    ap.add_argument("--scene", help="start with this scene (a name from the SCENES menu)")
     ap.add_argument("--fps", type=int, default=60, help="output frame rate")
     ap.add_argument("--ui-size", type=int, nargs=2, default=[1280, 760], metavar=("W", "H"))
     args = ap.parse_args()

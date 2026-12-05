@@ -10,6 +10,8 @@ import threading
 
 import numpy as np
 
+from .ffmpeg import FFMPEG
+
 
 class CodecStage:
     def __init__(self, kind, W, H, pix_fmt, params):
@@ -25,7 +27,7 @@ class CodecStage:
         self._stop = False
         self.rnd = random.Random(7)
         raw = ["-f", "rawvideo", "-pix_fmt", pix_fmt, "-s", f"{W}x{H}", "-r", "60", "-i", "-"]
-        head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer"]
+        head = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer"]
         if kind == "jpeg":
             q = 2 + round((1 - params().get("jpeg_x", 0.5)) * 29)
             self.quality = q

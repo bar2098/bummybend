@@ -1,15 +1,21 @@
-"""Video in: a capture card (V4L2) or a looping video file played in real time, via ffmpeg.
+"""Video in: a capture card or a looping video file played in real time, via ffmpeg.
+
+Capture devices: V4L2 on Linux (/dev/videoN), AVFoundation on macOS ("avfoundation:NAME"),
+DirectShow on Windows ("dshow:NAME").
 
 Frames come out as RGBA (W*H*4 bytes) or, in YUV mode, packed YUYV 4:2:2 (W*H*2 bytes).
 """
 import glob
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
+
+from .ffmpeg import FFMPEG
 
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,8 +34,35 @@ def _usb_id(dev):
     return None
 
 
+LIVE_PREFIXES = ("/dev/", "avfoundation:", "dshow:")
+
+
+def is_live(target):
+    return target.startswith(LIVE_PREFIXES)
+
+
+def _ffmpeg_devices(fmt, dummy):
+    """Video device names from ffmpeg's own device listing (AVFoundation / DirectShow)."""
+    try:
+        err = subprocess.run([FFMPEG, "-hide_banner", "-f", fmt, "-list_devices", "true", "-i", dummy],
+                             capture_output=True, text=True, timeout=5).stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    names = []
+    if fmt == "avfoundation":
+        section = err.split("AVFoundation video devices:", 1)[-1].split("AVFoundation audio devices:", 1)[0]
+        names = re.findall(r"\]\s*\[\d+\]\s*(.+)", section)
+    else:
+        names = [m for m in re.findall(r'"([^"]+)"\s*\(video\)', err)]
+    return [n.strip() for n in names]
+
+
 def capture_devices():
-    """[(label, '/dev/videoN')] for devices that can capture video."""
+    """[(label, target)] for devices that can capture video."""
+    if sys.platform == "darwin":
+        return [(n, f"avfoundation:{n}") for n in _ffmpeg_devices("avfoundation", "")]
+    if sys.platform == "win32":
+        return [(n, f"dshow:{n}") for n in _ffmpeg_devices("dshow", "dummy")]
     out = []
     for dev in sorted(glob.glob("/dev/video*"), key=lambda p: int(p[10:]) if p[10:].isdigit() else 0):
         try:
@@ -46,7 +79,9 @@ def capture_devices():
 
 
 def capture_modes(dev):
-    """[(fmt, w, h, fps)] the device offers, e.g. ('mjpeg', 1280, 720, 60)."""
+    """[(fmt, w, h, fps)] the device offers, e.g. ('mjpeg', 1280, 720, 60). V4L2 only, for now."""
+    if not dev.startswith("/dev/"):
+        return []
     try:
         txt = subprocess.run(["v4l2-ctl", "-d", dev, "--list-formats-ext"], capture_output=True, text=True,
                              timeout=3).stdout
@@ -81,9 +116,15 @@ def best_mode(dev):
 
 
 def media_files():
-    """[(label, path)] for videos in the project's media folder, ~/Videos and ~/Downloads."""
+    """[(label, path)] for videos in the project's media folder and the usual video folders.
+
+    macOS asks the user for permission before an app may read Downloads / Documents / Desktop, which
+    would block startup on a prompt, so there only ~/Movies is scanned; OPEN VIDEO FILE reaches the rest."""
     out = []
-    for folder in [ROOT / "media", Path.home() / "Videos", Path.home() / "Downloads"]:
+    home = Path.home()
+    folders = [ROOT / "media"] + ([home / "Movies"] if sys.platform == "darwin" else
+                                  [home / "Videos", home / "Downloads"])
+    for folder in folders:
         if folder.is_dir():
             for p in sorted(folder.iterdir()):
                 if p.suffix.lower() in VIDEO_EXT and p.is_file():
@@ -101,7 +142,7 @@ class Source:
         self.seq = 0
         self.fps = 0.0
         self.error = ""
-        self.live = target.startswith("/dev/")
+        self.live = is_live(target)
         self.mode = mode or (best_mode(target) if self.live else None)
         self._lock = threading.Lock()
         self.new_frame = threading.Event()     # set whenever a frame arrives: the renderer paces itself on it
@@ -125,8 +166,18 @@ class Source:
     def _commands(self):
         fmt = "yuyv422" if self.yuv else "rgba"
         tail = ["-an", "-sn", "-vf", self._vf(), "-f", "rawvideo", "-pix_fmt", fmt, "-"]
-        head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"]
-        if self.live:
+        head = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
+        if self.target.startswith(("avfoundation:", "dshow:")):
+            kind, name = self.target.split(":", 1)
+            low = ["-fflags", "nobuffer", "-flags", "low_delay"]
+            dev = ["-f", "avfoundation", "-i", f"{name}:none"] if kind == "avfoundation" else \
+                  ["-f", "dshow", "-rtbufsize", "256M", "-i", f"video={name}"]
+            # ask for 60 fps first; cameras that can't do it are retried at 30, then at their default
+            for fps in ("60", "30", None):
+                rate = ["-framerate", fps] if fps else []
+                # passthrough: one output frame per captured frame (rawvideo out would otherwise duplicate)
+                yield head + low + dev[:2] + rate + dev[2:] + ["-fps_mode", "passthrough"] + tail
+        elif self.live:
             dev = self.target
             low = ["-fflags", "nobuffer", "-flags", "low_delay", "-thread_queue_size", "16"]
             if self.mode:

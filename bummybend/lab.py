@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .ffmpeg import FFMPEG
+
 from .effects import CPU_STAGE, EFFECTS, GPU_ONLY, defaults
 from .engine import Engine, request_device
 
@@ -26,14 +28,14 @@ CLIPS = [
 
 def grab(path, t, n):
     vf = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,format=rgba"
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(path), "-frames:v", str(n),
+    raw = subprocess.run([FFMPEG, "-v", "error", "-ss", str(t), "-i", str(path), "-frames:v", str(n),
                           "-vf", vf, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(n, H, W, 4)
 
 
 def save(img, path, scale=0.5):
     h, w = img.shape[:2]
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-i", "-",
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-i", "-",
                     "-vf", f"scale=iw*{scale}:ih*{scale}", "-q:v", "3", str(path)],
                    input=np.ascontiguousarray(img).tobytes(), check=True)
 
