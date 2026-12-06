@@ -238,11 +238,23 @@ fn sampleFromBytes(b0: u32, b1: u32) -> f32 {
   return f32(bitcast<i32>(v << 16u) >> 16u) / 32768.0;
 }
 
+// 8-bit samples: one byte through the codec table
 @compute @workgroup_size(256) fn decode(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x; if (i >= P.N) { return; }
+  dst[i] = SF(bitcast<f32>(lut[readByte(streamSample(i))]));
+}
+
+// 16-bit samples take two passes: every byte is read (with the READ effects) into the byte buffer, then pairs
+// become samples. readByte must not be called twice in one kernel: Adreno's shader compiler then returns 0 for
+// one of the calls, and every sample loses a byte.
+@compute @workgroup_size(256) fn readbytes(@builtin(global_invocation_id) g: vec3u) {
+  let k = g.x; if (k >= P.NB) { return; }
+  bdst[k] = readByte(k);
+}
+@compute @workgroup_size(256) fn decode16(@builtin(global_invocation_id) g: vec3u) {
+  let i = g.x; if (i >= P.N) { return; }
   let s = streamSample(i);
-  if (P.SB == 1u) { dst[i] = SF(bitcast<f32>(lut[readByte(s)])); return; }
-  var f = sampleFromBytes(readByte(2u * s), readByte(2u * s + 1u));
+  var f = sampleFromBytes(bsrc[2u * s], bsrc[2u * s + 1u]);
   let dr = A(DRIVE);
   if (dr.x > 0.0) { f = foldf((f + dr.z) * dr.y); }
   dst[i] = SF(f);

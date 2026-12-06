@@ -47,7 +47,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | macOS | `…-macos-arm64.zip`, `…-macos-x64.zip` | Apple silicon tested (M4). The Intel build is produced by CI and not yet run on hardware. Unsigned: the first time, right-click the app and choose **Open**. |
 | Windows | `…-windows-x64.zip` | Built and self-tested by CI. Not yet run on real hardware. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
-| iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Builds, and the same code passes the full self-test as a Mac build. Not yet run on an iPhone or iPad. See [docs/ios.md](docs/ios.md). |
+| iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
 The desktop packages bundle ffmpeg (capture, video files, and the JPEG / H.264 effects); everything else
 is in the one binary. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
@@ -170,8 +170,7 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   "turn off the screen when outputting video"): turn that off to see the controls.
 - **Performance:** phones start at 1280x720. 1080p is one tap away under BEND RES.
 - **Not on phones yet:** the JPEG / H.264 effects (they need ffmpeg), the sound effects, and the
-  second-source effects. The 16-bit modes lose one byte of every sample on Adreno GPUs (a shader
-  compiler fault being worked around); the 8-bit modes are right.
+  second-source effects.
 
 ## Steam Deck notes
 

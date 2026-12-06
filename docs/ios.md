@@ -7,10 +7,10 @@ orientation.
 
 ## Status
 
-Built and signed, and the same Swift and Rust code passes the full self-test as a Mac build (142 of 142
-reference patches on an Apple M4). **It has not yet been run on an iPhone or iPad**, so everything that
-needs the real device is unverified: touch, rotation, the camera and its permission prompt, the file
-pickers, MIDI hardware, and the external display.
+Runs on an iPhone 16, sideloaded from the unsigned IPA. The same Swift and Rust code also passes the full
+self-test as a Mac build (142 of 142 reference patches on an Apple M4). It has not been run on an iPad, and
+these have not each been confirmed on a device yet: USB capture cards, MIDI hardware, and output on an
+external display.
 
 ## Installing
 

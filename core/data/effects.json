@@ -1091,6 +1091,8 @@
   ],
   "other": [
    "decode",
+   "readbytes",
+   "decode16",
    "decode2",
    "encode",
    "carry",

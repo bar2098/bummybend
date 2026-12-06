@@ -453,8 +453,16 @@ impl Engine {
             let g = self.group(B::A, B::S2, B::ByteB, B::ByteA, B::Dummy);
             pass.dispatch(&self.pipes["decode2"], &g, pts);
         }
-        let g = self.group(B::B, B::A, B::ByteB, B::ByteA, B::S2);
-        pass.dispatch(&self.pipes["decode"], &g, pts);
+        if lay.sb == 1 {
+            let g = self.group(B::B, B::A, B::ByteB, B::ByteA, B::S2);
+            pass.dispatch(&self.pipes["decode"], &g, pts);
+        } else {
+            // 16-bit: bytes first (into ByteB), then pairs of them into samples
+            let g = self.group(B::B, B::A, B::ByteA, B::ByteB, B::S2);
+            pass.dispatch(&self.pipes["readbytes"], &g, bpts);
+            let g = self.group(B::B, B::A, B::ByteB, B::ByteA, B::S2);
+            pass.dispatch(&self.pipes["decode16"], &g, pts);
+        }
         let (mut cur, mut other) = (B::A, B::B);
         for name in &d.active {
             let g = self.group(cur, other, B::ByteB, B::ByteA, B::S2);
