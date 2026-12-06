@@ -102,8 +102,8 @@ struct Running {
     next_tick: Instant,
     audio_in: Option<audio::AudioIn>,
     audio_out: Option<audio::AudioOut>,
-    jpeg: Option<codec::CodecStage>,
-    h264: Option<codec::CodecStage>,
+    /// the running H.264 stage's keyframe gap and its live knobs (the stage itself is handed to the app)
+    h264: Option<(i64, std::sync::Arc<std::sync::Mutex<codec::Knobs>>)>,
     last_retry: Instant,
 }
 
@@ -201,8 +201,8 @@ impl Running {
         let (w, h, yuv) = self.app.frame_format();
         self.source = None; // stop the old ffmpeg first
         self.seen = 0;
-        self.jpeg = None;
         self.h264 = None;
+        self.app.h264 = None;
         self.app.model.target = target.to_string();
         if !target.is_empty() {
             let s = Source::open(target, w, h, yuv, &self.app.model.capmode, Some(self.wake.clone()));
@@ -221,23 +221,27 @@ impl Running {
         }
     }
 
-    /// Start / stop the JPEG and H.264 stages as their effects are switched on and off.
+    /// Start / stop the H.264 stage as its effects are switched on and off.
     fn update_stages(&mut self) {
         let p = &self.app.model.patch;
-        let knobs = codec::Knobs { jpeg: p.g("jpeg"), h264drop: p.g("h264drop"), h264rep: p.g("h264rep"), h264rep_x: p.g("h264rep_x") };
-        let (w, h, yuv) = self.app.frame_format();
-        // quality and keyframe gap are fixed when an encoder starts, so restart it when they move
-        let wants = [(true, p.on("jpeg"), codec::jpeg_quality(p.g("jpeg_x"))), (false, p.on("h264drop") || p.on("h264rep"), codec::h264_gap(p.g("h264drop_x")))];
-        for (is_jpeg, on, setting) in wants {
-            let slot = if is_jpeg { &mut self.jpeg } else { &mut self.h264 };
-            if slot.as_ref().is_some_and(|s| !on || s.setting != setting) {
-                *slot = None;
+        let knobs = codec::Knobs { h264drop: p.g("h264drop"), h264rep: p.g("h264rep"), h264rep_x: p.g("h264rep_x") };
+        let on = p.on("h264drop") || p.on("h264rep");
+        // the keyframe gap is fixed when an encoder starts, so restart it when that knob moves
+        let gap = codec::h264_gap(p.g("h264drop_x"));
+        if self.h264.as_ref().is_some_and(|(g, _)| !on || *g != gap) {
+            self.h264 = None;
+            self.app.h264 = None;
+        }
+        match &self.h264 {
+            Some((_, live)) => *live.lock().unwrap() = knobs,
+            None if on => {
+                let (w, h, yuv) = self.app.frame_format();
+                if let Some(stage) = codec::CodecStage::start(w, h, yuv, gap, knobs) {
+                    self.h264 = Some((gap, stage.knobs.clone()));
+                    self.app.h264 = Some(Box::new(stage));
+                }
             }
-            match slot {
-                Some(s) => *s.knobs.lock().unwrap() = knobs,
-                None if on => *slot = codec::CodecStage::start(is_jpeg, w, h, yuv, setting, knobs),
-                None => {}
-            }
+            None => {}
         }
     }
 
@@ -383,21 +387,6 @@ impl Running {
         if let Some(s) = &self.source {
             if let Some((f, n)) = s.latest(&mut self.seen) {
                 self.skipped_sec += n.saturating_sub(1) as u32;
-                // the compressed-video stages sit between the source and the engine (JPEG first, then H.264)
-                match (&self.jpeg, &self.h264) {
-                    (Some(j), _) => j.push(f),
-                    (None, Some(h)) => h.push(f),
-                    (None, None) => self.app.push_frame(f),
-                }
-            }
-        }
-        if let (Some(j), Some(h)) = (&self.jpeg, &self.h264) {
-            if let Some(f) = j.latest() {
-                h.push(f);
-            }
-        }
-        if let Some(last) = self.h264.as_ref().or(self.jpeg.as_ref()) {
-            if let Some(f) = last.latest() {
                 self.app.push_frame(f);
             }
         }
@@ -561,7 +550,7 @@ impl ApplicationHandler for Shell {
             adapter, device, queue, out, ui, app, source: None, source2: None, seen: 0, seen2: 0, wake: Arc::new(Wake::default()),
             midi: midi_io::MidiIo::start(), cursor: (0.0, 0.0), finger: None, frames: 0, auto_place: 30, last_scan: now,
             dialog: None, skipped_sec: 0, sec: now, last_stats: now, next_tick: now,
-            audio_in: None, audio_out: None, jpeg: None, h264: None, last_retry: now,
+            audio_in: None, audio_out: None, h264: None, last_retry: now,
         };
         run.refresh_lists();
         run.refresh_monitors();

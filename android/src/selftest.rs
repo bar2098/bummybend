@@ -23,6 +23,13 @@ fn main() {
             }
             return;
         }
+        if only.as_deref() == Some("--jpeg") {
+            // the JPEG effect's CPU time for one frame: bummy-selftest --jpeg
+            for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
+                println!("JPEG effect {w}x{h}: {:.1} ms a frame (RGB), {:.1} ms (YUV)", bummycore::jpeg::bench(w, h, false, 40), bummycore::jpeg::bench(w, h, true, 40));
+            }
+            return;
+        }
         if only.as_deref() == Some("--fingerprint") {
             println!("{}", bummycore::selftest::fingerprint_of(&std::env::args().nth(2).unwrap_or_default()).unwrap_or_else(|e| e));
             return;

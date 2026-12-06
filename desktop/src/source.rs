@@ -191,7 +191,6 @@ impl Wake {
 
 /// Runs ffmpeg in the background and always holds the newest frame.
 pub struct Source {
-    pub target: String,
     pub live: bool,
     pub desc: String,
     slot: Arc<Mutex<Slot>>,
@@ -221,7 +220,7 @@ impl Source {
                 s.error = format!("could not open {t2}");
             }
         });
-        Source { target: target.to_string(), live, desc, slot, stop, child }
+        Source { live, desc, slot, stop, child }
     }
 
     /// (frame, how many frames arrived since the last call) if there is a new one.

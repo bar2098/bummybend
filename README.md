@@ -49,7 +49,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
-The desktop packages bundle ffmpeg (capture, video files, and the JPEG / H.264 effects); everything else
+The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects); everything else
 is in the one binary. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
 
 The controls reflow from a desktop window down to a phone held upright:
@@ -139,7 +139,7 @@ size, both without opening a window (the pictures on this page are made that way
 [GitHub Actions](.github/workflows/build.yml) runs the tests on Linux, macOS and Windows for every push,
 builds every package, self-tests the desktop ones, and publishes a release for every `v*` tag.
 
-    core/       the shared core: engine, UI, MIDI, scenes, self-test
+    core/       the shared core: engine, UI, MIDI, scenes, the JPEG effect's codec, self-test
       shaders/  bend.wgsl: every effect, as WGSL compute passes
       data/     effects.json (the effect list), golden.* (reference fingerprints)
     desktop/    Linux / macOS / Windows shell: windows, ffmpeg capture, MIDI, sound, packaging
@@ -157,6 +157,10 @@ builds every package, self-tests the desktop ones, and publishes a release for e
 - **UI:** the controls are laid out headless at twelve screen sizes, from a small phone held upright to
   1080p, at several zoom levels: every control must be on screen, at least 40 points to touch, and never
   on top of another; taps and drags are simulated with real touch events.
+- **JPEG BYTE CORRUPTION** has its own JPEG encoder and decoder in the core, so it is the same on every
+  platform. Unit tests cover the tables, the transform, clean round trips and hundreds of damaged files; a
+  further test (run by hand, it needs ffmpeg) decodes the same damaged files with ffmpeg and checks the
+  pictures agree.
 - **MIDI, capture and conversion** have unit tests (learn, latching, "send all" dumps, USB video
   descriptor parsing and frame assembly, pixel format conversion).
 
@@ -169,8 +173,8 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   handhelds switch their own screen off while video goes out (on Retroid devices the system setting is
   "turn off the screen when outputting video"): turn that off to see the controls.
 - **Performance:** phones start at 1280x720. 1080p is one tap away under BEND RES.
-- **Not on phones yet:** the JPEG / H.264 effects (they need ffmpeg), the sound effects, and the
-  second-source effects.
+- **Not on phones yet:** the H.264 effects (on desktop they run through ffmpeg), the sound effects, and
+  the second-source effects.
 
 ## Steam Deck notes
 

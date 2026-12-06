@@ -7,7 +7,7 @@
 //!
 //! Uncompressed YUYV is used when the link can carry it at full frame rate (USB 3), else MJPEG.
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn payloads_become_frames() {
         let mode = Mode { format: 1, frame: 1, w: 4, h: 2, interval: 166_666, mjpeg: false };
-        let (tx, rx) = sync_channel(4);
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
         let mut a = Assembler::new(mode, tx);
         // frame 1 in three payloads, the last one marked end-of-frame
         a.payload(&[2, 0x80, 1, 2, 3, 4, 5, 6]);

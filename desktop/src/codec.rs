@@ -1,49 +1,30 @@
-//! Corrupt compressed video for real: frames go into an ffmpeg encoder, the compressed bytes are damaged on
-//! the way out, and a second ffmpeg decodes whatever is left.
-//!
-//! JPEG:  bytes inside each JPEG's compressed image data (after the SOS marker) are overwritten.
-//! H.264: keyframes are thrown away and/or motion frames are sent several times (datamosh).
+//! Break H.264 video for real: frames go into an ffmpeg encoder, the compressed stream is edited on the way
+//! out, and a second ffmpeg decodes whatever is left. Keyframes are thrown away and/or motion frames are sent
+//! several times (datamosh). (JPEG BYTE CORRUPTION is in the shared core: bummycore::jpeg.)
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use bummycore::jpeg::Rng;
+
 use crate::source::ffmpeg;
 
 /// The knob values the mangling thread reads live.
 #[derive(Clone, Copy, Default)]
 pub struct Knobs {
-    pub jpeg: f64,
     pub h264drop: f64,
     pub h264rep: f64,
     pub h264rep_x: f64,
 }
 
 pub struct CodecStage {
-    /// JPEG quality or H.264 keyframe gap this stage was started with (restart it when the knob moves)
-    pub setting: i64,
     pub knobs: Arc<Mutex<Knobs>>,
     input: SyncSender<Vec<u8>>,
     frame: Arc<Mutex<Option<Vec<u8>>>>,
     stop: Arc<AtomicBool>,
     procs: Vec<Child>,
-}
-
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n.max(1) as u64) as usize
-    }
-    fn chance(&mut self, p: f64) -> bool {
-        ((self.next() >> 11) as f64 / (1u64 << 53) as f64) < p
-    }
 }
 
 fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -53,27 +34,20 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     hay[from..].windows(needle.len()).position(|w| w == needle).map(|i| i + from)
 }
 
-pub fn jpeg_quality(jpeg_x: f64) -> i64 {
-    2 + ((1.0 - jpeg_x) * 29.0).round_ties_even() as i64
-}
 pub fn h264_gap(drop_x: f64) -> i64 {
     10 + (drop_x * 290.0).round_ties_even() as i64
 }
 
 impl CodecStage {
-    pub fn start(jpeg: bool, w: u32, h: u32, yuv: bool, setting: i64, knobs: Knobs) -> Option<Self> {
+    pub fn start(w: u32, h: u32, yuv: bool, setting: i64, knobs: Knobs) -> Option<Self> {
         let pix = if yuv { "yuyv422" } else { "rgba" };
         let size = (w * h * if yuv { 2 } else { 4 }) as usize;
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
         let head = s(&["-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer"]);
         let raw = s(&["-f", "rawvideo", "-pix_fmt", pix, "-s", &format!("{w}x{h}"), "-r", "60", "-i", "-"]);
-        let (enc_tail, dec_head) = if jpeg {
-            (s(&["-c:v", "mjpeg", "-q:v", &setting.to_string(), "-f", "mjpeg", "-"]), s(&["-err_detect", "ignore_err", "-f", "mjpeg", "-i", "-"]))
-        } else {
-            (s(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", "-g", &setting.to_string(),
-                 "-x264-params", &format!("aud=1:scenecut=0:keyint={setting}:min-keyint={setting}"), "-f", "h264", "-"]),
-             s(&["-flags2", "+showall", "-err_detect", "ignore_err", "-f", "h264", "-i", "-"]))
-        };
+        let enc_tail = s(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", "-g", &setting.to_string(),
+                           "-x264-params", &format!("aud=1:scenecut=0:keyint={setting}:min-keyint={setting}"), "-f", "h264", "-"]);
+        let dec_head = s(&["-flags2", "+showall", "-err_detect", "ignore_err", "-f", "h264", "-i", "-"]);
         let dec_tail = s(&["-vf", &format!("scale={w}:{h}"), "-f", "rawvideo", "-pix_fmt", pix, "-"]);
         let spawn = |args: Vec<String>| {
             let mut c = Command::new(ffmpeg());
@@ -111,7 +85,7 @@ impl CodecStage {
                     Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
                     _ => break,
                 }
-                let keep = if jpeg { m.jpegs(&buf) } else { m.h264(&buf) };
+                let keep = m.h264(&buf);
                 buf.drain(..keep.min(buf.len()));
             }
         });
@@ -124,13 +98,15 @@ impl CodecStage {
             }
             *f2.lock().unwrap() = Some(buf);
         });
-        Some(CodecStage { setting, knobs, input, frame, stop, procs: vec![enc, dec] })
+        Some(CodecStage { knobs, input, frame, stop, procs: vec![enc, dec] })
     }
+}
 
-    pub fn push(&self, frame: Vec<u8>) {
+impl bummycore::app::FrameStage for CodecStage {
+    fn push(&self, frame: Vec<u8>) {
         let _ = self.input.try_send(frame);
     }
-    pub fn latest(&self) -> Option<Vec<u8>> {
+    fn latest(&self) -> Option<Vec<u8>> {
         self.frame.lock().unwrap().take()
     }
 }
@@ -153,39 +129,6 @@ struct Mangler {
 }
 
 impl Mangler {
-    /// Handle every complete JPEG in `buf`; returns how many bytes were used up.
-    fn jpegs(&mut self, buf: &[u8]) -> usize {
-        let mut at = 0;
-        loop {
-            let Some(s) = find(buf, &[0xFF, 0xD8], at) else { return buf.len() };
-            let Some(e) = find(buf, &[0xFF, 0xD9], s + 2) else { return s };
-            let mut jpg = buf[s..e + 2].to_vec();
-            self.corrupt_jpeg(&mut jpg);
-            let _ = self.out.write_all(&jpg);
-            at = e + 2;
-        }
-    }
-
-    pub fn corrupt_jpeg(&mut self, jpg: &mut [u8]) {
-        let a = self.knobs.lock().unwrap().jpeg;
-        let Some(sos) = find(jpg, &[0xFF, 0xDA], 0) else { return };
-        if a <= 0.0 || sos + 4 >= jpg.len() {
-            return;
-        }
-        let start = sos + 2 + (((jpg[sos + 2] as usize) << 8) | jpg[sos + 3] as usize); // skip the SOS header
-        let end = jpg.len() - 2;
-        if end < start + 16 {
-            return;
-        }
-        for _ in 0..1 + (a * a * 80.0).round_ties_even() as usize {
-            let k = start + self.rng.below(end - start);
-            if jpg[k - 1] == 0xFF || jpg[k] == 0xFF {
-                continue; // keep markers and stuffed bytes intact
-            }
-            jpg[k] = self.rng.below(255) as u8;
-        }
-    }
-
     /// Split the Annex B stream into access units (each begins with an AUD NAL) and edit them.
     fn h264(&mut self, buf: &[u8]) -> usize {
         const AUD: [u8; 5] = [0, 0, 0, 1, 9];

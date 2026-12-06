@@ -55,14 +55,21 @@ pub fn still(out: &str, source: &str, at: f32, res: &str, patch: Option<&str>) -
     let (device, queue) = gpu()?;
     let mut eng = Engine::new(device.clone(), queue.clone());
     eng.configure(w, h);
-    let mut bent = false;
+    // JPEG BYTE CORRUPTION sits before the engine, as in the app
+    let mut jpeg = p.on("jpeg").then(|| (bummycore::jpeg::Codec::new(w, h, false), bummycore::jpeg::Rng(bummycore::jpeg::SEED)));
+    let (mut bent, mut last) = (false, Vec::new());
     for (k, f) in clip.iter().enumerate() {
-        eng.upload(f);
+        let mut f = f.clone();
+        if let Some((codec, rng)) = &mut jpeg {
+            codec.damage(&mut f, p.g("jpeg"), bummycore::jpeg::quality(p.g("jpeg_x")), rng);
+        }
+        eng.upload(&f);
         let mut enc = device.create_command_encoder(&Default::default());
         bent = eng.run(&mut enc, &p, 1000 + k as u64);
         queue.submit([enc.finish()]);
+        last = f;
     }
-    let img = if bent { eng.read_bent() } else { clip.last().unwrap().clone() };
+    let img = if bent { eng.read_bent() } else { last };
     save_png(Path::new(out), w, h, &img)
 }
 
@@ -78,7 +85,7 @@ pub fn ui(out: &str, source: &str, at: f32, screen: &str, scale: f32, tab: Optio
     }
     if phone {
         app.model.single_window = true;
-        app.model.hidden = ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| META.set(s).iter().cloned()).collect();
+        app.model.hidden = bummycore::app::phone_hidden();
     } else {
         app.model.monitors = vec!["built-in  1280x800 @ 90 Hz".into(), "HDMI  1920x1080 @ 60 Hz".into()];
     }

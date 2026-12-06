@@ -127,6 +127,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
      * change the patch or the bindings.
      *   --es patch '{"phaser":1.0,"res":"1280x720"}'   knobs and settings to apply
      *   --es bindings64 BASE64                          a MIDI bindings file (base64 of its text)
+     *   --es source file:///path/to/video.mp4           open a source (a video, "usb:...", "cam:...")
      *   --ez selftest true                              run the self-test and log its result
      */
     private void applyExtras(Intent intent) {
@@ -141,6 +142,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 Native.info("status", "bindings64 is not valid base64");
             }
         }
+        String source = intent.getStringExtra("source");
+        if (source != null) openSource(source);
         if (intent.getBooleanExtra("selftest", false)) new Thread(() -> Native.info("status", Native.selftest())).start();
     }
 

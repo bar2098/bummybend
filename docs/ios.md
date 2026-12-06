@@ -37,8 +37,8 @@ The device must be paired, unlocked and have Developer Mode on.
 - **MIDI:** USB controllers. There is no Bluetooth MIDI pairing screen.
 - **Videos** you pick are copied into the app's Documents folder (visible in the Files app) and listed
   under VIDEOS.
-- **Not yet:** snapshots; the JPEG / H.264 effects (they need ffmpeg), the sound effects and the
-  second-source effects, as on Android. The camera picture does not rotate with the device, and
+- **Not yet:** snapshots; the H.264 effects, the sound effects and the second-source effects, as on
+  Android. The camera picture does not rotate with the device, and
   portrait-shot videos play sideways.
 
 ## Launch options (debugging)

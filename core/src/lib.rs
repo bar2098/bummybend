@@ -3,6 +3,7 @@ pub mod app;
 pub mod convert;
 pub mod derived;
 pub mod engine;
+pub mod jpeg;
 pub mod meta;
 pub mod midi;
 pub mod patch;

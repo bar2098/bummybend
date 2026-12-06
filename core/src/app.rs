@@ -28,6 +28,19 @@ struct Saved {
     midi_in: String,
 }
 
+/// Effects a phone can't run yet (hidden from its controls): the H.264 effects, and the sound and second-source
+/// effects.
+pub fn phone_hidden() -> HashSet<String> {
+    ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| META.set(s).iter().cloned()).filter(|id| id != "jpeg").collect()
+}
+
+/// A stage that sits between the source and the engine on its own thread: frames go in, changed frames come
+/// out when they are ready (the newest frame wins on both sides).
+pub trait FrameStage: Send {
+    fn push(&self, frame: Vec<u8>);
+    fn latest(&self) -> Option<Vec<u8>>;
+}
+
 pub struct App {
     pub model: Model,
     pub engine: Engine,
@@ -40,6 +53,10 @@ pub struct App {
     start: Instant,
     new_frame: Option<Vec<u8>>,
     new_frame2: Option<Vec<u8>>,
+    /// JPEG BYTE CORRUPTION, running while its effect is on (and the frame format it was started for)
+    jpeg: Option<(crate::jpeg::Stage, (u32, u32, bool))>,
+    /// The platform's H.264 stage, set by the shell while those effects are on. It comes after the JPEG stage.
+    pub h264: Option<Box<dyn FrameStage>>,
     saved_json: String,
     last_save: Instant,
     fps_t: Instant,
@@ -126,7 +143,7 @@ impl App {
         let now = Instant::now();
         let mut app = App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
-            new_frame: None, new_frame2: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
+            new_frame: None, new_frame2: None, jpeg: None, h264: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
             last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
             gpu_in_flight: Arc::new(AtomicU32::new(0)), gpu_last_ms: Arc::new(AtomicU32::new(0)), gpu_last_done: Arc::new(Mutex::new(now)),
             overloaded_since: None, gpu_error, gpu_watch,
@@ -145,10 +162,34 @@ impl App {
     }
 
     /// A new input frame at the bend resolution: RGBA (w*h*4 bytes), or packed YUYV (w*h*2) in YUV mode.
+    /// It passes through the compressed-video stages that are on (JPEG first, then H.264) before the engine sees it.
     pub fn push_frame(&mut self, frame: Vec<u8>) {
         self.in_n += 1;
-        if !self.model.patch.freeze {
-            self.new_frame = Some(frame);
+        if self.model.patch.freeze {
+            return;
+        }
+        let p = &self.model.patch;
+        let mut frame = Some(frame);
+        if p.on("jpeg") && !self.model.hidden.contains("jpeg") {
+            let format = self.frame_format();
+            if self.jpeg.as_ref().is_none_or(|(_, f)| *f != format) {
+                self.jpeg = Some((crate::jpeg::Stage::start(format.0, format.1, format.2), format));
+            }
+            let stage = &self.jpeg.as_ref().unwrap().0;
+            stage.set(p.g("jpeg"), crate::jpeg::quality(p.g("jpeg_x")));
+            stage.push(frame.take().unwrap());
+            frame = stage.latest();
+        } else {
+            self.jpeg = None;
+        }
+        if let Some(stage) = &self.h264 {
+            if let Some(f) = frame.take() {
+                stage.push(f);
+            }
+            frame = stage.latest();
+        }
+        if let Some(f) = frame {
+            self.new_frame = Some(f);
         }
     }
     pub fn push_frame2(&mut self, frame: Vec<u8>) {

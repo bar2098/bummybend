@@ -124,8 +124,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_surface<'l>(mut env: JNIEnv
         let config = configure(&surf, &adapter, &device, w as u32, h as u32);
         let mut app = App::new(device.clone(), queue.clone(), config.format, PathBuf::from(dir));
         app.model.single_window = true;
-        // not on phones yet: the ffmpeg-based codec effects, and the sound and second-source effects
-        app.model.hidden = ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| bummycore::meta::META.set(s).iter().cloned()).collect();
+        app.model.hidden = bummycore::app::phone_hidden();
         if !app.data_dir.join("app.json").exists() {
             app.model.patch.res = "1280x720".into(); // first run on a phone: a safe size; 1080p is under BEND RES
         }
