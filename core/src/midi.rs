@@ -14,6 +14,22 @@ use crate::patch::Patch;
 const ZERO: f64 = 3.0 / 127.0;
 pub const ACTIONS: [(&str, &str); 6] = [("random", "RANDOM"), ("kill", "KILL ALL"), ("snap", "SNAP"), ("scene_next", "NEXT SCENE"),
                                         ("scene_prev", "PREVIOUS SCENE"), ("fullscreen", "OUTPUT FULLSCREEN")];
+/// The app has more commands than these (saving, loading and deleting scenes by name): they belong to its own
+/// menus. Only the ones above may be bound to a controller, so a bindings file from someone else cannot make
+/// a button touch files.
+fn is_action(name: &str) -> bool {
+    ACTIONS.iter().any(|(k, _)| *k == name)
+}
+
+/// What a control may be bound to: an effect's button (T), a knob (P), a switch (B) or one of `ACTIONS` (A).
+fn bindable(target: &str) -> bool {
+    match target.split_once(':') {
+        Some(("A", name)) => is_action(name),
+        Some(("T" | "P" | "B", name)) => !name.is_empty(),
+        _ => false,
+    }
+}
+
 /// A "send everything" button has no message of its own: it shows up as this many different knobs and
 /// faders moving within a few milliseconds, which no hand can do.
 const DUMP_CONTROLS: usize = 10;
@@ -138,7 +154,7 @@ impl Midi {
     pub fn from_json(&mut self, data: &serde_json::Value) {
         let b = data.get("bindings").unwrap_or(data);
         if let Some(obj) = b.as_object() {
-            self.bindings = obj.iter().filter(|(k, v)| v.is_string() && k.matches(':').count() == 2)
+            self.bindings = obj.iter().filter(|(k, v)| k.matches(':').count() == 2 && v.as_str().is_some_and(bindable))
                 .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
             self.leds.clear();
             self.changed = true;
@@ -283,7 +299,7 @@ impl Midi {
                     let cur = match name { "drift" => &mut p.drift, "pixel" => &mut p.pixel, "freeze" => &mut p.freeze, _ => continue };
                     *cur = if val.is_none() { !*cur } else { press };
                 }
-                "A" if press => {
+                "A" if press && is_action(name) => {
                     // a CC button acts once per press
                     if val.is_none() || !self.held.get(&key).copied().unwrap_or(false) {
                         actions.push(name.to_string());
@@ -474,6 +490,23 @@ mod tests {
             INBOX.push("a", &[0xB0, 16, (k % 128) as u8]);
         }
         assert_eq!(INBOX.take().len(), Inbox::MOST);
+    }
+
+    #[test]
+    fn only_the_offered_actions_can_be_bound() {
+        let (mut m, mut p) = (Midi::default(), Patch::default());
+        // a bindings file from somewhere else, naming commands the controls never offer for binding
+        m.from_json(&serde_json::json!({"bindings": {
+            "note:1:1": "A:kill", "note:1:2": "A:scene_delete:show", "note:1:3": "A:scene_save:show", "note:1:4": "X:whatever",
+            "cc:1:16": "P:phaser", "note:1:5": "T:phaser", "note:1:6": "B:drift", "note:1:7": "A:"}}));
+        let mut kept: Vec<&str> = m.bindings.values().map(String::as_str).collect();
+        kept.sort();
+        assert_eq!(kept, vec!["A:kill", "B:drift", "P:phaser", "T:phaser"]);
+        // and one that got in another way still does nothing when its button is pressed
+        m.bind("note:1:9", "A:scene_delete:show");
+        m.push("x", [0x90, 9, 127]);
+        m.push("x", [0x90, 1, 127]);
+        assert_eq!(m.process(&mut p), vec!["kill"]);
     }
 
     #[test]

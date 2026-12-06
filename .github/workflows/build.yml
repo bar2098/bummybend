@@ -65,7 +65,12 @@ jobs:
       - name: Self-test the AppImage
         run: |
           app=(dist/*.AppImage)
-          APPIMAGE_EXTRACT_AND_RUN=1 "${app[0]}" --selftest
+          code=0
+          APPIMAGE_EXTRACT_AND_RUN=1 "${app[0]}" --selftest > selftest.txt 2>&1 || code=$?
+          cat selftest.txt
+          # a failure is shown on the run's page as well, not only in the log
+          if [ "$code" != 0 ]; then while IFS= read -r line; do echo "::error title=self-test::$line"; done < selftest.txt; fi
+          exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -97,9 +102,12 @@ jobs:
             run=(arch -x86_64 "${run[@]}")
           fi
           code=0
-          "${run[@]}" || code=$?
+          "${run[@]}" > selftest.txt 2>&1 || code=$?
+          cat selftest.txt
           # 2: everything else passed, but no usable GPU: the reference patches could not run at all
           if [ "$code" = 2 ]; then echo "::warning::no usable GPU on this runner: the self-test could not run"; code=0; fi
+          # a failure is shown on the run's page as well, not only in the log
+          if [ "$code" != 0 ]; then while IFS= read -r line; do echo "::error title=self-test::$line"; done < selftest.txt; fi
           exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -134,10 +142,12 @@ jobs:
         shell: bash
         run: |
           code=0
-          dist/bummybend/bummybend.exe --selftest > selftest.txt || code=$?
+          dist/bummybend/bummybend.exe --selftest > selftest.txt 2>&1 || code=$?
           cat selftest.txt
           # 2: everything else passed, but no usable GPU: the reference patches could not run at all
           if [ "$code" = 2 ]; then echo "::warning::no usable GPU on this runner: the self-test could not run"; code=0; fi
+          # a failure is shown on the run's page as well, not only in the log
+          if [ "$code" != 0 ]; then while IFS= read -r line; do echo "::error title=self-test::$line"; done < selftest.txt; fi
           exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

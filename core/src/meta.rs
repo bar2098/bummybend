@@ -144,17 +144,55 @@ const BEND: &str = include_str!("../shaders/bend.wgsl");
 pub const COMPOSITE: &str = include_str!("../shaders/composite.wgsl");
 pub const BLIT: &str = include_str!("../shaders/blit.wgsl");
 
+/// The FFT pass's rotations, two ways. bend.wgsl as written reads them from a table that each block fills
+/// once; the other way works each one out with cos / sin where it is used. Measured on the same frames: the
+/// table is 1.5x faster on a phone's Adreno 650 and 20% slower on a Steam Deck's Radeon. So phones run the
+/// shader as written, and everything else gets these three pieces swapped (table text, cos / sin text).
+const FFT_TABLE_TO_TRIG: [(&str, &str); 3] = [
+    ("  twc[t] = c0; tws[t] = sin(TAU * f32(t) / 512.0);\n", ""),
+    ("    let j = (t % half) << (9u - s);\n    let wr = twc[j]; let wi = -tws[j];\n",
+     "    let ang = -TAU * f32(t % half) / f32(m);\n    let wr = cos(ang); let wi = sin(ang);\n"),
+    ("    let j = (t % half) << (9u - s);\n    let wr = twc[j]; let wi = tws[j];\n",
+     "    let ang = TAU * f32(t % half) / f32(m);\n    let wr = cos(ang); let wi = sin(ang);\n"),
+];
+
 /// The bend shader with samples stored as f16 (half the memory traffic) or f32. Maths is always f32.
-/// Set BUMMY_BEND_SHADER=/path/to/bend.wgsl to try an edited shader without rebuilding the app.
+/// Set BUMMY_BEND_SHADER=/path/to/bend.wgsl to try an edited shader without rebuilding the app, and
+/// BUMMY_FFT_TABLE=1 or 0 to pick how the FFT pass gets its rotations (see above) instead of by platform.
 pub fn bend_shader(half: bool) -> String {
     let edited = std::env::var("BUMMY_BEND_SHADER").ok().and_then(|p| std::fs::read_to_string(p).ok());
-    let body = edited.as_deref().unwrap_or(BEND);
+    let mut body = edited.unwrap_or_else(|| BEND.to_string());
+    let table = match std::env::var("BUMMY_FFT_TABLE").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => cfg!(any(target_os = "android", target_os = "ios")),
+    };
+    if !table {
+        for (from, to) in FFT_TABLE_TO_TRIG {
+            body = body.replacen(from, to, 1);
+        }
+    }
     format!("{}{body}", if half { "enable f16;\nalias SF = f16;\n" } else { "alias SF = f32;\n" })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fft_shader_has_both_forms() {
+        // each piece of table text is in the shader exactly once, so the swap cannot quietly stop applying
+        for (from, _) in FFT_TABLE_TO_TRIG {
+            assert_eq!(BEND.matches(from).count(), 1, "not exactly once in bend.wgsl: {from:?}");
+        }
+        let mut trig = BEND.to_string();
+        for (from, to) in FFT_TABLE_TO_TRIG {
+            trig = trig.replacen(from, to, 1);
+        }
+        assert!(!trig.contains("twc[j]") && !trig.contains("tws[j]") && !trig.contains("twc[t] ="), "table reads left in the cos / sin form");
+        assert_eq!(trig.matches("let wr = cos(ang); let wi = sin(ang);").count(), 2);
+        assert_eq!(BEND.matches("twc[j]").count(), 2);
+    }
 
     #[test]
     fn g711_tables() {

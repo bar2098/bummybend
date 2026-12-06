@@ -117,7 +117,15 @@ impl Assembler {
         if info & 0x40 != 0 {
             self.bad = true; // the device reports an error in this frame
         }
-        self.buf.extend_from_slice(&p[hlen..]);
+        // No real frame is longer than this (uncompressed 4:2:2 is two bytes a pixel, and a JPEG is smaller): a
+        // device that keeps sending without ever ending the frame has what it sent thrown away, not kept.
+        let most = (self.mode.w * self.mode.h * 4) as usize;
+        if self.buf.len() + (p.len() - hlen) > most {
+            self.buf.clear();
+            self.bad = true;
+        } else {
+            self.buf.extend_from_slice(&p[hlen..]);
+        }
         if info & 0x02 != 0 {
             self.finish();
         }
@@ -501,5 +509,22 @@ mod tests {
         a.payload(&[200, 0]);
         assert!(rx.try_recv().is_err());
         assert_eq!(a.frames.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_frame_that_never_ends_is_not_kept() {
+        let mode = Mode { format: 1, frame: 1, w: 4, h: 2, interval: 166_666, mjpeg: false };
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let mut a = Assembler::new(mode, tx);
+        // a device that sends picture bytes for ever, with no end mark and the frame id never changing
+        for _ in 0..10_000 {
+            a.payload(&[2, 0x80, 1, 2, 3, 4, 5, 6, 7, 8]);
+            assert!(a.buf.len() <= 4 * 2 * 4, "the assembler kept {} bytes of an endless frame", a.buf.len());
+        }
+        a.payload(&[2, 0x82, 0]); // when it does end, that frame is dropped
+        assert!(rx.try_recv().is_err());
+        // and the next real frame still comes through
+        a.payload(&[2, 0x83, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(rx.try_recv().unwrap(), (1..=16).collect::<Vec<u8>>());
     }
 }

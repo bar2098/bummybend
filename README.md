@@ -49,6 +49,9 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded) with the phone's cameras and video files. iPhones cannot use USB capture cards (iOS only supports them on iPads); HDMI output is not confirmed on a device yet. Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
+**No capture cards on iPhones.** iOS gives iPhones no USB video devices at all: no capture cards, no USB
+webcams (USB-C iPads have them). On an iPhone bummybend bends the phone's own cameras and video files.
+
 The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects' encoder and decoder);
 everything else is in the one binary. The phone apps need no ffmpeg: their H.264 codec is built in. Each uses the system's GPU driver: Vulkan on Linux, Windows and Android, Metal on macOS and iOS.
 
@@ -87,22 +90,6 @@ The controls reflow from a desktop window down to a phone held upright:
 | R | random patch |
 | K | kill all effects |
 | P | snapshot to ~/Pictures/bummybend |
-
-## What to expect from your hardware
-
-All the bending happens in compute shaders, so the GPU sets the pace. Measured GPU time for one frame
-(`bummybend --bench 1920x1080` prints this for your machine):
-
-| | pipeline only | typical effect | `PHASER` | an FFT effect |
-|---|---|---|---|---|
-| Apple M4, 1080p | 4 ms | 4–8 ms | 8 ms | 20–30 ms |
-| Steam Deck, 720p | 2 ms | 2–4 ms | 4.5 ms | 5 ms |
-| Retroid Pocket 5 (Adreno 650), 720p | 7 ms | 7–12 ms | 17 ms | 90 ms |
-| Retroid Pocket 5, 1080p | 16 ms | 15–26 ms | 32 ms | 200 ms |
-
-60 fps needs the total under 16.7 ms. Pick **BEND RES** to suit: the output is scaled to the screen either
-way. For real 1080p60 in, use a USB 3 capture card on a USB 3 port; the common USB 2 cards send 30 real
-frames at 1080p (bummybend picks their 720p60 mode instead).
 
 ## Why Rust
 
