@@ -57,7 +57,6 @@ pub struct App {
     // ---- overload protection: never queue more GPU work than the GPU has finished
     gpu_busy: Arc<AtomicBool>,
     gpu_last_ms: Arc<AtomicU32>,
-    bend_recorded: bool,
     overloaded_since: Option<Instant>,
     gpu_error: Arc<Mutex<Option<String>>>,
 }
@@ -114,7 +113,7 @@ impl App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
             new_frame: None, new_frame2: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
             last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
-            gpu_busy: Arc::new(AtomicBool::new(false)), gpu_last_ms: Arc::new(AtomicU32::new(0)), bend_recorded: false,
+            gpu_busy: Arc::new(AtomicBool::new(false)), gpu_last_ms: Arc::new(AtomicU32::new(0)),
             overloaded_since: None, gpu_error,
         };
         app.kill(); // every effect starts at 0; faders latched until brought up from zero
@@ -322,8 +321,10 @@ impl App {
 
     // ---- one frame ----------------------------------------------------------------
 
-    /// Run MIDI and the bend pipeline, and composite the output picture at `out_w` x `out_h`.
-    pub fn bend(&mut self, enc: &mut wgpu::CommandEncoder, out_w: u32, out_h: u32) {
+    /// Run MIDI and the bend pipeline, and composite the output picture at `out_w` x `out_h`. The GPU work is
+    /// submitted here, on its own, so its real duration can be measured (drawing to a screen waits for the
+    /// display's refresh, which would hide it).
+    pub fn bend(&mut self, out_w: u32, out_h: u32) {
         let now = Instant::now();
         if let Some(last) = self.last_draw {
             let dt = (now - last).as_secs_f32() * 1000.0;
@@ -350,6 +351,10 @@ impl App {
         if ms > 0.0 {
             let s = &mut self.model.stats;
             s.gpu_ms = if s.gpu_ms == 0.0 { ms } else { s.gpu_ms + (ms - s.gpu_ms) * 0.2 };
+        }
+        if self.gpu_busy.load(Ordering::Relaxed) {
+            // Nearly done? Give it a few milliseconds rather than lose the whole frame slot.
+            let _ = self.engine.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_millis(4)) });
         }
         if self.gpu_busy.load(Ordering::Relaxed) {
             // The GPU has not finished the last bent frame: do not pile another one on top. The output keeps
@@ -406,11 +411,19 @@ impl App {
             }
             _ => std::borrow::Cow::Borrowed(&self.model.patch),
         };
-        self.engine.run(enc, &patch, self.frame);
+        let mut enc = self.engine.device.create_command_encoder(&Default::default());
+        self.engine.run(&mut enc, &patch, self.frame);
         let (ow, oh) = if out_w == 0 || out_h == 0 { (w, h) } else { (out_w, out_h) };
-        self.engine.composite(enc, ow, oh, &patch);
+        self.engine.composite(&mut enc, ow, oh, &patch);
         self.model.aspect = ow as f32 / oh as f32;
-        self.bend_recorded = true;
+        // submit, and hold back the next bent frame until the GPU reports this one done
+        self.gpu_busy.store(true, Ordering::Relaxed);
+        let (busy, last, t0) = (self.gpu_busy.clone(), self.gpu_last_ms.clone(), Instant::now());
+        self.engine.queue.submit([enc.finish()]);
+        self.engine.queue.on_submitted_work_done(move || {
+            last.store((t0.elapsed().as_secs_f32() * 1000.0).max(0.01).to_bits(), Ordering::Relaxed);
+            busy.store(false, Ordering::Relaxed);
+        });
 
         self.fps_n += 1;
         let dt = self.fps_t.elapsed().as_secs_f32();
@@ -428,20 +441,6 @@ impl App {
             self.last_save = Instant::now();
             self.flush();
         }
-    }
-
-    /// Call right after submitting the frame's commands: starts timing the GPU work, and holds back the next
-    /// bent frame until this one is done.
-    pub fn frame_submitted(&mut self) {
-        if !std::mem::take(&mut self.bend_recorded) {
-            return;
-        }
-        self.gpu_busy.store(true, Ordering::Relaxed);
-        let (busy, last, t0) = (self.gpu_busy.clone(), self.gpu_last_ms.clone(), Instant::now());
-        self.engine.queue.on_submitted_work_done(move || {
-            last.store((t0.elapsed().as_secs_f32() * 1000.0).max(0.01).to_bits(), Ordering::Relaxed);
-            busy.store(false, Ordering::Relaxed);
-        });
     }
 
     /// Draw the output picture to a screen (HDMI out, the OUTPUT window).
@@ -506,6 +505,10 @@ impl App {
     /// What the shell must do now (open a source, go fullscreen, ...).
     pub fn take_actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.model.actions)
+    }
+    /// Input frames that arrived but were replaced by a newer one before they could be bent.
+    pub fn count_input(&mut self, extra: u32) {
+        self.in_n += extra;
     }
     pub fn count_skipped(&mut self, n: u32) {
         self.model.stats.skipped = n;

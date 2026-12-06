@@ -459,9 +459,9 @@ impl Running {
             }
         }
 
-        let mut enc = self.device.create_command_encoder(&Default::default());
         let (ow, oh) = (self.out.config.width, self.out.config.height);
-        self.app.bend(&mut enc, ow, oh);
+        self.app.bend(ow, oh);
+        let mut enc = self.device.create_command_encoder(&Default::default());
         let out_tex = self.out.frame(&self.device);
         if let Some(t) = &out_tex {
             let v = t.texture.create_view(&Default::default());
@@ -478,7 +478,6 @@ impl Running {
             extra = self.app.draw_controls(&mut enc, &v, [self.ui.config.width, self.ui.config.height], scale);
         }
         self.queue.submit(extra.into_iter().chain([enc.finish()]));
-        self.app.frame_submitted();
         if let Some(t) = out_tex {
             self.queue.present(t);
         }

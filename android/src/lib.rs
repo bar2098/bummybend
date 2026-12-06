@@ -36,11 +36,21 @@ struct State {
     finger: Option<i64>,
     to_java: VecDeque<String>,
     parsers: HashMap<String, Parser>,
+    heard: Vec<String>,
     last_frame: Instant,
     frames: u64,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
+/// The newest input frame, waiting for the renderer. Capture threads must never wait on `STATE`: the renderer
+/// holds it while it draws, which includes waiting for the screen's refresh.
+static FRAME: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static FRAMES_IN: AtomicU32 = AtomicU32::new(0);
+
+fn deliver(frame: Vec<u8>) {
+    FRAMES_IN.fetch_add(1, Ordering::Relaxed);
+    *FRAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(frame);
+}
 // the bend format, readable by capture threads without waiting for the renderer
 static FMT_W: AtomicU32 = AtomicU32::new(1920);
 static FMT_H: AtomicU32 = AtomicU32::new(1080);
@@ -127,7 +137,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_surface<'l>(mut env: JNIEnv
         log::info!("bummybend on {} ({:?}), f16={}", info.name, info.backend, app.engine.half);
         app.model.stats.gpu = info.name;
         *guard = Some(State { instance, adapter, device, queue, app, main: Some(Screen { surface: surf, config, _window: window }), out: None,
-                              scale, finger: None, to_java: VecDeque::new(), parsers: HashMap::new(), last_frame: Instant::now(), frames: 0 });
+                              scale, finger: None, to_java: VecDeque::new(), parsers: HashMap::new(), heard: Vec::new(), last_frame: Instant::now(), frames: 0 });
         return;
     }
     let s = guard.as_mut().unwrap();
@@ -180,9 +190,14 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
         FMT_W.store(w, Ordering::Relaxed);
         FMT_H.store(h, Ordering::Relaxed);
         FMT_YUV.store(yuv as u32, Ordering::Relaxed);
-        let mut enc = s.device.create_command_encoder(&Default::default());
+        let arrived = FRAMES_IN.swap(0, Ordering::Relaxed);
+        if let Some(f) = FRAME.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            s.app.push_frame(f);
+            s.app.count_input(arrived.saturating_sub(1)); // the frames that came and went between two draws
+        }
         let (ow, oh) = s.out.as_ref().map_or((0, 0), |o| (o.config.width, o.config.height));
-        s.app.bend(&mut enc, ow, oh);
+        s.app.bend(ow, oh);
+        let mut enc = s.device.create_command_encoder(&Default::default());
         let out_tex = s.out.as_ref().and_then(|o| acquire(o, &s.device).map(|t| (t, o.config.format)));
         if let Some((t, format)) = &out_tex {
             let v = t.texture.create_view(&Default::default());
@@ -195,7 +210,6 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
             extra = s.app.draw_controls(&mut enc, &v, *size, s.scale);
         }
         s.queue.submit(extra.into_iter().chain([enc.finish()]));
-        s.app.frame_submitted();
         if let Some((t, _)) = out_tex {
             s.queue.present(t);
         }
@@ -260,7 +274,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_frameYuv<'l>(env: JNIEnv<'l
                                 Plane { data: yb, row_stride: y_row as usize, pixel_stride: 1 },
                                 Plane { data: ub, row_stride: uv_row as usize, pixel_stride: uv_pixel as usize },
                                 Plane { data: vb, row_stride: uv_row as usize, pixel_stride: uv_pixel as usize });
-    with(|s| s.app.push_frame(frame));
+    deliver(frame);
 }
 
 fn decode_jpeg(bytes: &[u8], t: Target) -> Option<Vec<u8>> {
@@ -294,7 +308,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_usbStart<'l>(env: JNIEnv<'l
                     let t = target();
                     let out = if mode.mjpeg { decode_jpeg(&frame, t) } else { Some(convert::yuyv(t, mode.w, mode.h, &frame, mode.w as usize * 2)) };
                     if let Some(out) = out {
-                        with(|s| s.app.push_frame(out));
+                        deliver(out);
                     }
                 }
             });
@@ -324,6 +338,10 @@ pub extern "system" fn Java_org_bummybend_app_Native_midi<'l>(mut env: JNIEnv<'l
     with(|s| {
         let mut msgs = Vec::new();
         s.parsers.entry(port.clone()).or_default().feed(&bytes[a..b], |m| msgs.push(m));
+        if !msgs.is_empty() && !s.heard.contains(&port) {
+            log::info!("midi: first message from {port}: {:02x?} ({} bindings loaded)", msgs[0], s.app.model.midi.bindings.len());
+            s.heard.push(port.clone());
+        }
         for m in msgs {
             s.app.midi(&port, m);
         }
@@ -344,6 +362,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_info<'l>(mut env: JNIEnv<'l
             "midi" => {
                 let ports: Vec<String> = value.lines().filter(|l| !l.is_empty()).map(str::to_string).collect();
                 if ports != m.midi_ports {
+                    log::info!("midi: controllers: {}", if ports.is_empty() { "none".into() } else { ports.join(", ") });
                     m.midi.resend_lights();
                     m.midi_ports = ports;
                 }
