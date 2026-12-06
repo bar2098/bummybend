@@ -120,6 +120,8 @@ pub struct Engine {
     has_src2: bool,
     hhead: usize,
     pub hcount: usize,
+    /// SOUND CARD LOOP ran this frame: `read_grab` has the samples to play
+    pub loop_active: bool,
 }
 
 fn storage(device: &wgpu::Device, size: u64, usage: BU) -> wgpu::Buffer {
@@ -207,7 +209,7 @@ impl Engine {
             half, es: if half { 2 } else { 4 }, layout, pipes, params, lut, audio, grab, dummy, no_hist, no_spec, no_fft, no_dram,
             enc_name: String::new(), taps_key: None, lin, near, cuni, clayout, cpipe, blayout, bmodule, bpipes: HashMap::new(),
             w: 0, h: 0, s: None, groups: HashMap::new(), out: None, out_version: 0,
-            melt_ready: false, slip_ready: false, dram_ready: false, new_input: false, has_src2: false, hhead: 0, hcount: 0,
+            melt_ready: false, slip_ready: false, dram_ready: false, new_input: false, has_src2: false, hhead: 0, hcount: 0, loop_active: false,
             device, queue,
         }
     }
@@ -396,6 +398,7 @@ impl Engine {
             pass.enc().copy_texture_to_texture(s.clean.as_image_copy(), s.bent.as_image_copy(), size);
             self.melt_ready = false;
             self.slip_ready = false;
+            self.loop_active = false;
             return false;
         }
 
@@ -467,6 +470,7 @@ impl Engine {
         }
         self.melt_ready = melt_on;
         self.slip_ready = slip_on;
+        self.loop_active = d.active.iter().any(|n| n == "soundloop");
 
         // samples -> bytes, then the byte stage
         let g = self.group(cur, other, B::ByteB, B::ByteA, B::S2);
@@ -597,6 +601,18 @@ impl Engine {
     }
 
     // ---- readback -----------------------------------------------------------
+
+    /// The 800 samples SOUND CARD LOOP sends to the sound card this frame.
+    pub fn read_grab(&self) -> Vec<f32> {
+        let buf = storage(&self.device, 800 * 4, BU::COPY_DST | BU::MAP_READ);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(&self.grab, 0, &buf, 0, Some(800 * 4));
+        self.queue.submit([enc.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = buf.slice(..).get_mapped_range().expect("mapped");
+        bytemuck::pod_collect_to_vec(&data)
+    }
 
     /// The bent frame at bend resolution, RGBA bytes (tests and snapshots).
     pub fn read_bent(&self) -> Vec<u8> {

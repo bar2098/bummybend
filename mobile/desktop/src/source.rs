@@ -306,6 +306,10 @@ fn read(args: &[String], size: usize, slot: &Mutex<Slot>, stop: &AtomicBool, chi
             let mut text = String::new();
             let _ = err.read_to_string(&mut text);
             let last = text.trim().lines().last().unwrap_or("").to_string();
+            if let Some(mut c) = child.lock().unwrap().take() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
             let mut s = slot.lock().unwrap();
             s.error = if got_any { format!("source ended: {last}") } else if last.is_empty() { "ffmpeg stopped".into() } else { last };
             return got_any;

@@ -1,4 +1,6 @@
 //! bummybend on desktop (Linux / Steam Deck, macOS, Windows): two windows, OUTPUT and CONTROLS.
+mod audio;
+mod codec;
 mod golden;
 mod midi_io;
 mod source;
@@ -95,6 +97,11 @@ struct Running {
     sec: Instant,
     last_stats: Instant,
     next_tick: Instant,
+    audio_in: Option<audio::AudioIn>,
+    audio_out: Option<audio::AudioOut>,
+    jpeg: Option<codec::CodecStage>,
+    h264: Option<codec::CodecStage>,
+    last_retry: Instant,
 }
 
 struct Shell {
@@ -127,6 +134,7 @@ impl Running {
         let m = &mut self.app.model;
         m.devices = source::capture_devices();
         m.files = source::media_files();
+        m.audio_inputs = audio::sources();
         self.last_scan = Instant::now();
     }
 
@@ -176,6 +184,8 @@ impl Running {
         let (w, h, yuv) = self.app.frame_format();
         self.source = None; // stop the old ffmpeg first
         self.seen = 0;
+        self.jpeg = None;
+        self.h264 = None;
         self.app.model.target = target.to_string();
         if !target.is_empty() {
             let s = Source::open(target, w, h, yuv, &self.app.model.capmode, Some(self.wake.clone()));
@@ -191,6 +201,53 @@ impl Running {
         let t = self.app.model.src2.clone();
         if !t.is_empty() {
             self.source2 = Some(Source::open(&t, w, h, yuv, "", None));
+        }
+    }
+
+    /// Start / stop the JPEG and H.264 stages as their effects are switched on and off.
+    fn update_stages(&mut self) {
+        let p = &self.app.model.patch;
+        let knobs = codec::Knobs { jpeg: p.g("jpeg"), h264drop: p.g("h264drop"), h264rep: p.g("h264rep"), h264rep_x: p.g("h264rep_x") };
+        let (w, h, yuv) = self.app.frame_format();
+        // quality and keyframe gap are fixed when an encoder starts, so restart it when they move
+        let wants = [(true, p.on("jpeg"), codec::jpeg_quality(p.g("jpeg_x"))), (false, p.on("h264drop") || p.on("h264rep"), codec::h264_gap(p.g("h264drop_x")))];
+        for (is_jpeg, on, setting) in wants {
+            let slot = if is_jpeg { &mut self.jpeg } else { &mut self.h264 };
+            if slot.as_ref().is_some_and(|s| !on || s.setting != setting) {
+                *slot = None;
+            }
+            match slot {
+                Some(s) => *s.knobs.lock().unwrap() = knobs,
+                None if on => *slot = codec::CodecStage::start(is_jpeg, w, h, yuv, setting, knobs),
+                None => {}
+            }
+        }
+    }
+
+    /// Open sound in / out only while an effect needs it.
+    fn update_audio(&mut self) {
+        let p = &self.app.model.patch;
+        let need_in = p.any_on(bummycore::meta::META.set("NEEDS_AUDIO"));
+        if need_in && self.audio_in.as_ref().map_or(true, |a| a.device != self.app.model.audio_in) {
+            self.audio_in = None;
+            self.audio_in = audio::AudioIn::open(&self.app.model.audio_in, bummycore::meta::META.c.AUDIO_N);
+        } else if !need_in {
+            self.audio_in = None;
+        }
+        let loop_on = p.on("soundloop");
+        if loop_on && self.audio_out.is_none() {
+            self.audio_out = audio::AudioOut::open();
+        } else if !loop_on {
+            self.audio_out = None;
+        }
+        let smoothing = p.g("audmod_x") as f32;
+        let feed = p.on("audmix") || p.on("soundloop") || p.on("addraudio");
+        self.app.loudness = self.audio_in.as_ref().map(|a| a.loudness(smoothing));
+        if let Some(a) = self.audio_in.as_ref().filter(|_| feed) {
+            self.app.set_audio(&a.samples());
+        }
+        if let Some(out) = self.audio_out.as_ref().filter(|_| self.app.engine.loop_active) {
+            out.write(&self.app.engine.read_grab());
         }
     }
 
@@ -260,7 +317,7 @@ impl Running {
                 }
                 Action::ToggleFullscreen => self.toggle_fullscreen(),
                 Action::Snapshot => self.snapshot(),
-                Action::AudioIn(_) => {}
+                Action::AudioIn(_) => self.audio_in = None, // reopened on the next frame it is needed
                 Action::Restart => {
                     let t = self.app.model.target.clone();
                     self.open_source(&t);
@@ -304,11 +361,34 @@ impl Running {
             }
             self.next_tick = Instant::now().max(self.next_tick) + Duration::from_secs_f32(1.0 / fps);
         }
+        self.update_stages();
+        self.update_audio();
         if let Some(s) = &self.source {
             if let Some((f, n)) = s.latest(&mut self.seen) {
                 self.skipped_sec += n.saturating_sub(1) as u32;
+                // the compressed-video stages sit between the source and the engine (JPEG first, then H.264)
+                match (&self.jpeg, &self.h264) {
+                    (Some(j), _) => j.push(f),
+                    (None, Some(h)) => h.push(f),
+                    (None, None) => self.app.push_frame(f),
+                }
+            }
+        }
+        if let (Some(j), Some(h)) = (&self.jpeg, &self.h264) {
+            if let Some(f) = j.latest() {
+                h.push(f);
+            }
+        }
+        if let Some(last) = self.h264.as_ref().or(self.jpeg.as_ref()) {
+            if let Some(f) = last.latest() {
                 self.app.push_frame(f);
             }
+        }
+        // a capture card that dropped out (re-plugged, cable knocked) is reopened by itself
+        if self.source.as_ref().is_some_and(|s| s.live && !s.error().is_empty()) && self.last_retry.elapsed().as_secs_f32() > 2.0 {
+            self.last_retry = Instant::now();
+            let t = self.app.model.target.clone();
+            self.open_source(&t);
         }
         if let Some(s) = &self.source2 {
             if let Some((f, _)) = s.latest(&mut self.seen2) {
@@ -318,7 +398,12 @@ impl Running {
         while let Ok((port, msg)) = self.midi.rx.try_recv() {
             self.app.midi(&port, msg);
         }
-        self.app.model.midi_ports = self.midi.ports();
+        let ports = self.midi.ports();
+        if ports != self.app.model.midi_ports {
+            println!("[midi] controllers: {}", if ports.is_empty() { "none".into() } else { ports.join(", ") });
+            self.app.model.midi.resend_lights(); // a controller that just appeared gets its button lights
+            self.app.model.midi_ports = ports;
+        }
         for msg in self.app.model.midi.take_out() {
             self.midi.send(msg);
         }
@@ -344,6 +429,12 @@ impl Running {
                 // with a second screen plugged in, the output goes fullscreen on it; controls stay a window
                 let n = self.monitors().len();
                 if n > 1 {
+                    // the controls belong on the device's own screen (desktops may open them anywhere)
+                    if let Some(home) = self.monitors().get(self.app.model.builtin_screen) {
+                        let p = home.position();
+                        self.ui.window.set_outer_position(winit::dpi::PhysicalPosition::new(p.x, p.y));
+                        self.ui.window.set_maximized(true);
+                    }
                     let want = match self.app.wanted_out_screen { Some(None) => None, Some(Some(i)) if i < n => Some(i), _ => Some(self.default_out_screen()) };
                     if want.is_some() {
                         self.place(false, want);
@@ -386,6 +477,10 @@ impl Running {
             println!("[stats] out {:.1} fps  in {:.1} fps  last sec: {} skipped {} late worst {:.1} ms  total {} skipped / {} late of {}  res {}  on: {}",
                      s.out_fps, s.in_fps, s.skipped, s.late, s.worst_ms, s.total_skipped, s.total_late, s.total_frames, self.app.model.patch.res,
                      if on.is_empty() { "-".into() } else { on.join(",") });
+            let m = &self.app.model.midi;
+            if !m.last.is_empty() {
+                println!("[midi] last: {}  bindings: {}  latched: {}", m.last, m.bindings.len(), m.latched.len());
+            }
         }
     }
 
@@ -435,8 +530,6 @@ impl ApplicationHandler for Shell {
         out.configure(&device, &adapter, std::env::var("BUMMY_VSYNC").map_or(true, |v| v != "0"));
         ui.configure(&device, &adapter, false);
         let mut app = App::new(device.clone(), queue.clone(), ui.config.format, data_dir());
-        // not ported from the Python app yet: effects that need sound in, or a video codec on the CPU
-        app.model.hidden = ["CPU_STAGE", "NEEDS_AUDIO"].iter().flat_map(|s| bummycore::meta::META.set(s).iter().cloned()).collect();
         if let Some(r) = &self.args.res {
             if bummycore::meta::META.resolutions.contains(r) {
                 app.model.patch.res = r.clone();
@@ -449,6 +542,7 @@ impl ApplicationHandler for Shell {
             adapter, device, queue, out, ui, app, source: None, source2: None, seen: 0, seen2: 0, wake: Arc::new(Wake::default()),
             midi: midi_io::MidiIo::start(), cursor: (0.0, 0.0), finger: None, frames: 0, auto_place: 30, last_scan: now,
             dialog: None, skipped_sec: 0, sec: now, last_stats: now, next_tick: now,
+            audio_in: None, audio_out: None, jpeg: None, h264: None, last_retry: now,
         };
         run.refresh_lists();
         run.refresh_monitors();

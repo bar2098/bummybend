@@ -50,6 +50,8 @@ pub struct App {
     pub wanted_out_screen: Option<Option<usize>>,
     pub wanted_ui_screen: Option<Option<usize>>,
     target_fps: f32,
+    /// sound level 0..1 for AUDIO MOVES KNOBS (None = no sound input)
+    pub loudness: Option<f32>,
 }
 
 impl App {
@@ -91,7 +93,7 @@ impl App {
         let mut app = App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
             new_frame: None, new_frame2: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
-            last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0,
+            last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
         };
         app.kill(); // every effect starts at 0; faders latched until brought up from zero
         app.model.scenes = app.scene_list();
@@ -332,9 +334,24 @@ impl App {
             }
         }
         self.frame += 1;
-        self.engine.run(enc, &self.model.patch, self.frame);
+        // AUDIO MOVES KNOBS: every effect that is on follows the sound level
+        let d = self.model.patch.g("audmod");
+        let patch = match self.loudness {
+            Some(lvl) if d > 0.0 => {
+                let mut q = self.model.patch.clone();
+                for e in &META.effects {
+                    if e.id != "audmod" && e.id != "trails" && q.on(&e.id) {
+                        let v = q.g(&e.id) * (1.0 - d + d * lvl as f64 * 1.6);
+                        q.set(&e.id, v.clamp(0.0, 1.0));
+                    }
+                }
+                std::borrow::Cow::Owned(q)
+            }
+            _ => std::borrow::Cow::Borrowed(&self.model.patch),
+        };
+        self.engine.run(enc, &patch, self.frame);
         let (ow, oh) = if out_w == 0 || out_h == 0 { (w, h) } else { (out_w, out_h) };
-        self.engine.composite(enc, ow, oh, &self.model.patch);
+        self.engine.composite(enc, ow, oh, &patch);
         self.model.aspect = ow as f32 / oh as f32;
 
         self.fps_n += 1;
