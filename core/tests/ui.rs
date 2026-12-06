@@ -242,6 +242,138 @@ fn tapping_and_dragging_work() {
     }
 }
 
+/// One controller message, then what the app does every frame: apply the queue to the patch.
+fn controller(rig: &mut Rig, msg: [u8; 3]) {
+    std::thread::sleep(std::time::Duration::from_millis(3)); // a control counts only if it moved after the pick
+    rig.m.midi.push("MIDI Mix", msg);
+    let m = &mut rig.m;
+    m.midi.process(&mut m.patch);
+    std::thread::sleep(std::time::Duration::from_millis(60)); // a knob settles once no "send all" burst followed
+    m.midi.process(&mut m.patch);
+    rig.frames(2, vec![]);
+}
+
+#[test]
+fn learn_mode_binds_one_control_after_another() {
+    for &(name, w, h) in &[("iPhone 16, sideways", 852.0f32, 393.0f32), ("iPhone 16, upright", 393.0, 852.0), ("small phone, upright", 360.0, 640.0)] {
+        let mut rig = Rig::new(w, h);
+        rig.m.single_window = true;
+        rig.frames(2, vec![]);
+        let stacked = !ui::is_wide(w, h);
+        // the switch is in the settings: behind the SETTINGS button when the screen is upright
+        if stacked {
+            let s = rig.reach("button", "settings").expect("settings button");
+            rig.tap(s);
+        }
+        let l = rig.reach("button", "learn-mode").unwrap_or_else(|| panic!("{name}: no MIDI LEARN switch in the settings"));
+        rig.tap(l);
+        assert!(rig.m.learn_mode, "{name}: tapping MIDI LEARN did not switch learn mode on");
+        assert_eq!(rig.m.popup, Popup::None);
+        assert!(rig.find("button", "learn-done").is_some(), "{name}: learn mode shows no bar");
+
+        // a tap on a switch picks it instead of flipping it; a button on the controller then binds it
+        let before = rig.m.patch.drift;
+        let d = rig.reach("button", "drift").expect("drift");
+        rig.tap(d);
+        assert_eq!(rig.m.patch.drift, before, "{name}: in learn mode a tap still flipped DRIFT");
+        assert_eq!(rig.m.midi.learning.as_deref(), Some("B:drift"), "{name}: tapping DRIFT did not pick it");
+        controller(&mut rig, [0x90, 1, 127]);
+        assert_eq!(rig.m.midi.control_for("B:drift").map(String::as_str), Some("note:1:1"), "{name}: DRIFT was not bound");
+        assert!(rig.m.learn_mode, "{name}: learn mode ended by itself after one binding");
+        assert_eq!(rig.m.popup, Popup::None, "{name}: learn mode opened a popup");
+
+        // on to the effects without leaving learn mode: tabs and SETTINGS still work as usual
+        if stacked {
+            let s = rig.reach("button", "settings").expect("settings button");
+            rig.tap(s);
+            assert!(!rig.m.show_settings, "{name}: SETTINGS did not close in learn mode");
+        }
+        let tab = rig.reach("tab", "MOD").expect("MODULATE tab");
+        rig.tap(tab);
+        assert!(rig.m.tab > 0 && META.groups[rig.m.tab - 1].key == "MOD", "{name}: tabs do not work in learn mode");
+        let b = rig.reach("button", "phaser").expect("phaser button");
+        rig.tap(b);
+        assert_eq!(rig.m.patch.g("phaser"), 0.0, "{name}: in learn mode a tap still switched PHASER on");
+        assert_eq!(rig.m.midi.learning.as_deref(), Some("T:phaser"));
+        controller(&mut rig, [0x90, 2, 127]);
+        assert_eq!(rig.m.midi.control_for("T:phaser").map(String::as_str), Some("note:1:2"));
+
+        // a knob: touching or dragging it picks it and leaves its value alone; a controller knob binds it
+        let k = rig.reach("knob", "phaser").expect("phaser knob");
+        rig.drag(k, vec2(0.0, -60.0));
+        assert_eq!(rig.m.patch.g("phaser"), 0.0, "{name}: in learn mode a drag still turned the knob");
+        assert_eq!(rig.m.midi.learning.as_deref(), Some("P:phaser"), "{name}: dragging the knob did not pick it");
+        controller(&mut rig, [0xB0, 16, 64]);
+        assert_eq!(rig.m.midi.control_for("P:phaser").map(String::as_str), Some("cc:1:16"), "{name}: the knob was not bound");
+        assert_eq!(rig.m.midi.bindings.len(), 3);
+        assert!(rig.m.learn_mode);
+        assert!(rig.m.midi.changed, "{name}: the new bindings are not marked for saving");
+        check(name, w, h, &rig.m.placed, "learn mode on");
+
+        // picking a bound control offers UNBIND
+        rig.tap(b);
+        let u = rig.reach("button", "learn-unbind").unwrap_or_else(|| panic!("{name}: no UNBIND for a bound control"));
+        rig.tap(u);
+        assert!(rig.m.midi.control_for("T:phaser").is_none(), "{name}: UNBIND did nothing");
+        assert_eq!(rig.m.midi.bindings.len(), 2);
+
+        // DONE ends it, and taps work the controls again
+        let done = rig.reach("button", "learn-done").expect("DONE");
+        rig.tap(done);
+        assert!(!rig.m.learn_mode, "{name}: DONE did not end learn mode");
+        assert!(rig.m.midi.learning.is_none());
+        assert!(rig.find("button", "learn-done").is_none(), "{name}: the bar stays after learn mode ended");
+        let was_on = rig.m.patch.on("phaser");
+        let b = rig.reach("button", "phaser").expect("phaser button");
+        rig.tap(b);
+        assert_eq!(rig.m.patch.on("phaser"), !was_on, "{name}: after learn mode a tap does not work PHASER");
+    }
+}
+
+#[test]
+fn learn_mode_fits_every_screen() {
+    for &(name, w, h) in SCREENS {
+        let mut rig = Rig::new(w, h);
+        rig.m.single_window = true;
+        rig.m.set_learn_mode(true);
+        for (settings, target) in [(false, None), (true, None), (false, Some("P:phaser_x")), (true, Some("A:kill"))] {
+            rig.m.show_settings = settings;
+            rig.m.tab = 6;
+            if let Some(t) = target {
+                rig.m.midi.bind("cc:1:16", t);
+                rig.m.midi.learn(t); // the longest bar: a picked control that is already bound (UNBIND and DONE)
+            }
+            rig.frames(3, vec![]);
+            let what = format!("learn mode, settings {settings}, picked {target:?}");
+            check(name, w, h, &rig.m.placed, &what);
+            assert!(rig.find("button", "learn-done").is_some(), "{name} / {what}: no DONE");
+            assert_eq!(rig.find("button", "learn-unbind").is_some(), target.is_some(), "{name} / {what}: UNBIND");
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
+            for b in ["learn-done", "learn-unbind"] {
+                if let Some(p) = rig.find("button", b) {
+                    assert!(screen.contains_rect(p.rect), "{name} / {what}: {b} is off screen at {:?}", p.rect);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn learn_mode_switch_is_for_touch_screens() {
+    // with a mouse there is right-click: the desktop controls stay as they are
+    let mut rig = Rig::new(1280.0, 800.0);
+    rig.frames(2, vec![]);
+    assert!(rig.find("button", "learn-mode").is_none(), "the desktop controls grew a MIDI LEARN switch");
+    // right-click still opens the learn popup there
+    let b = rig.reach("button", "drift").expect("drift");
+    let click = |pressed| Event::PointerButton { pos: b, button: PointerButton::Secondary, pressed, modifiers: Default::default() };
+    rig.frames(1, vec![Event::PointerMoved(b), click(true)]);
+    rig.frames(1, vec![click(false)]);
+    rig.frames(2, vec![]);
+    assert_eq!(rig.m.popup, Popup::Learn);
+    assert_eq!(rig.m.midi.learning.as_deref(), Some("B:drift"));
+}
+
 #[test]
 fn hidden_effects_stay_hidden() {
     let mut rig = Rig::new(852.0, 393.0);

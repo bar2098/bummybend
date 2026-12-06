@@ -73,7 +73,8 @@ pub fn still(out: &str, source: &str, at: f32, res: &str, patch: Option<&str>) -
     save_png(Path::new(out), w, h, &img)
 }
 
-pub fn ui(out: &str, source: &str, at: f32, screen: &str, scale: f32, tab: Option<&str>, patch: Option<&str>, phone: bool) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+pub fn ui(out: &str, source: &str, at: f32, screen: &str, scale: f32, tab: Option<&str>, patch: Option<&str>, phone: bool, learn: Option<&str>) -> Result<(), String> {
     let (pw, ph) = size(screen, (1280, 760));
     // the surface in pixels; its width a multiple of 64 so rows need no padding when read back
     let (w, h) = ((((pw as f32 * scale) as u32 + 63) / 64) * 64, (ph as f32 * scale) as u32);
@@ -91,6 +92,11 @@ pub fn ui(out: &str, source: &str, at: f32, screen: &str, scale: f32, tab: Optio
     }
     if let Some(t) = tab {
         app.model.tab = META.groups.iter().position(|g| g.key == t || g.tab == t).map_or(0, |i| i + 1);
+    }
+    if let Some(target) = learn {
+        // MIDI learn mode with one control picked, e.g. --learn P:phaser
+        app.model.set_learn_mode(true);
+        app.model.midi.learn(target);
     }
     let label = Path::new(source).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     app.model.target = source.to_string();

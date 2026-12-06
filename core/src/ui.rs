@@ -99,6 +99,9 @@ pub struct Model {
     pub popup: Popup,
     pub input_second: bool,
     pub show_settings: bool,
+    /// MIDI learn mode (touch screens, where there is no right-click): a tap picks the control to bind
+    /// instead of working it, until the mode is switched off
+    pub learn_mode: bool,
     pub actions: Vec<Action>,
     /// names for `App::action` ("kill", "random", "scene_next", ...), run after the UI pass
     pub commands: Vec<String>,
@@ -117,7 +120,7 @@ impl Default for Model {
             midi_ports: vec![], target: String::new(), src2: String::new(), capmode: String::new(), audio_in: String::new(),
             out_screen: None, ui_screen: None, builtin_screen: 0, single_window: false, stats: Stats::default(),
             status: String::new(), tab: 0, zoom: 1.0, scene: String::new(), scenes: vec![], popup: Popup::None,
-            input_second: false, show_settings: false, actions: vec![], commands: vec![], preview: None, aspect: 16.0 / 9.0,
+            input_second: false, show_settings: false, learn_mode: false, actions: vec![], commands: vec![], preview: None, aspect: 16.0 / 9.0,
             hidden: HashSet::new(), record: false, placed: vec![],
         }
     }
@@ -150,6 +153,16 @@ pub fn style(ctx: &egui::Context) {
 }
 
 impl Model {
+    /// Switch MIDI learn mode on or off; either way nothing is left half-learned.
+    pub fn set_learn_mode(&mut self, on: bool) {
+        self.learn_mode = on;
+        self.midi.learning = None;
+        self.midi.learned = None;
+        if self.popup == Popup::Learn {
+            self.popup = Popup::None;
+        }
+    }
+
     fn rec(&mut self, ui: &Ui, kind: &'static str, name: &str, rect: Rect) {
         if self.record {
             self.placed.push(Placed { kind, name: name.to_string(), rect, clip: ui.clip_rect() });
@@ -256,9 +269,17 @@ fn knob(ui: &mut Ui, label: &str, value: &mut f64, size: f32, color: Color32, pe
     resp
 }
 
-/// Right-click or long-press a control to bind a MIDI control to it; a dot marks a bound one.
+/// Bind a MIDI control to this control: right-click or long-press it, or, in learn mode, just touch it (the
+/// caller leaves the control's own action out while `m.learn_mode` is on). A dot marks a bound one.
 fn learnable(ui: &Ui, m: &mut Model, resp: &Response, target: &str) {
-    if resp.secondary_clicked() || resp.long_touched() {
+    if m.learn_mode {
+        if resp.clicked() || resp.drag_started() || resp.long_touched() {
+            m.midi.learn(target);
+        }
+        if m.midi.learning.as_deref() == Some(target) || m.midi.learned.as_ref().is_some_and(|l| l.0 == target) {
+            ui.painter().rect_stroke(resp.rect.expand(1.0), 5.0, Stroke::new(2.0, PINK), egui::StrokeKind::Outside);
+        }
+    } else if resp.secondary_clicked() || resp.long_touched() {
         m.midi.learn(target);
         m.popup = Popup::Learn;
     }
@@ -288,7 +309,7 @@ fn strip(ui: &mut Ui, m: &mut Model, e: &'static Effect) {
     let on = m.patch.on(&e.id);
     let r = toggle(ui, &e.name, on, color, vec2(w, 42.0)).on_hover_text(format!("{}\n\nTap: off / full. Big knob: amount.\nRight-click or long-press anything: MIDI learn.", e.hint));
     m.rec(ui, "button", &e.id, r.rect);
-    if r.clicked() {
+    if r.clicked() && !m.learn_mode {
         m.patch.set(&e.id, if on { 0.0 } else { 1.0 });
     }
     learnable(ui, m, &r, &format!("T:{}", e.id));
@@ -299,7 +320,7 @@ fn strip(ui: &mut Ui, m: &mut Model, e: &'static Effect) {
             let mut v = m.patch.g(&key);
             let latched = m.midi.control_for(&format!("P:{key}")).is_some_and(|c| m.midi.latched.contains(c));
             let r = knob(ui, label, &mut v, size, kc, pct, latched);
-            if r.changed() {
+            if r.changed() && !m.learn_mode {
                 m.patch.set(&key, v);
             }
             m.rec(ui, "knob", &key, r.rect);
@@ -474,19 +495,19 @@ fn switches(ui: &mut Ui, m: &mut Model, w: f32) {
         let r = toggle(ui, "DRIFT", m.patch.drift, rgb([0.2, 0.85, 1.0]), vec2(third, TOUCH))
             .on_hover_text("On: the video is one endless stream, so effects move from frame to frame.");
         m.rec(ui, "button", "drift", r.rect);
-        if r.clicked() {
+        if r.clicked() && !m.learn_mode {
             m.patch.drift = !m.patch.drift;
         }
         learnable(ui, m, &r, "B:drift");
         let r = toggle(ui, "PIXEL", m.patch.pixel, rgb([1.0, 0.55, 0.1]), vec2(third, TOUCH)).on_hover_text("Chunky nearest-neighbour scaling instead of smooth.");
         m.rec(ui, "button", "pixel", r.rect);
-        if r.clicked() {
+        if r.clicked() && !m.learn_mode {
             m.patch.pixel = !m.patch.pixel;
         }
         learnable(ui, m, &r, "B:pixel");
         let r = toggle(ui, "FREEZE", m.patch.freeze, rgb([0.3, 0.7, 1.0]), vec2(third, TOUCH)).on_hover_text("Hold the input frame");
         m.rec(ui, "button", "freeze", r.rect);
-        if r.clicked() {
+        if r.clicked() && !m.learn_mode {
             m.patch.freeze = !m.patch.freeze;
         }
         learnable(ui, m, &r, "B:freeze");
@@ -495,7 +516,7 @@ fn switches(ui: &mut Ui, m: &mut Model, w: f32) {
         for (cmd, label) in [("random", "RANDOM"), ("kill", "KILL ALL"), ("snap", "SNAP")] {
             let r = toggle(ui, label, false, OFF, vec2(third, TOUCH));
             m.rec(ui, "button", cmd, r.rect);
-            if r.clicked() {
+            if r.clicked() && !m.learn_mode {
                 m.commands.push(cmd.to_string());
             }
             learnable(ui, m, &r, &format!("A:{cmd}"));
@@ -510,7 +531,7 @@ fn switches(ui: &mut Ui, m: &mut Model, w: f32) {
                     let r = toggle(ui, "SCREENS", m.out_screen.is_some(), Color32::from_rgb(242, 242, 242), vec2(bw, TOUCH))
                         .on_hover_text("Pick which screen the output and the controls go fullscreen on.");
                     m.rec(ui, "button", "screens", r.rect);
-                    if r.clicked() {
+                    if r.clicked() && !m.learn_mode {
                         m.popup = Popup::Screens;
                     }
                     learnable(ui, m, &r, "A:fullscreen");
@@ -534,15 +555,59 @@ fn switches(ui: &mut Ui, m: &mut Model, w: f32) {
         });
         let mut v = m.patch.g("mix");
         let r = knob(ui, "MIX", &mut v, 46.0, Color32::from_rgb(242, 242, 242), true, false);
-        if r.changed() {
+        if r.changed() && !m.learn_mode {
             m.patch.set("mix", v);
         }
         m.rec(ui, "knob", "mix", r.rect);
         learnable(ui, m, &r, "P:mix");
     });
+    if m.single_window {
+        let r = toggle(ui, if m.learn_mode { "MIDI LEARN: ON" } else { "MIDI LEARN" }, m.learn_mode, PINK, vec2(w, TOUCH))
+            .on_hover_text("While this is on: tap any button or knob, then move a control on your controller to bind it. Repeat for the next one.");
+        m.rec(ui, "button", "learn-mode", r.rect);
+        if r.clicked() {
+            m.set_learn_mode(!m.learn_mode);
+        }
+    }
     if !m.status.is_empty() {
         ui.add(egui::Label::new(RichText::new(&m.status).color(DIM)).wrap());
     }
+}
+
+/// Learn mode's bar, always in view while the mode is on: what is picked, what it got bound to, and the way out.
+fn learn_bar(ui: &mut Ui, m: &mut Model, w: f32) {
+    let picked = m.midi.learning.clone();
+    let bound = picked.as_ref().and_then(|t| m.midi.control_for(t).cloned());
+    let text = match (&picked, &m.midi.learned) {
+        (Some(t), _) => format!("{}\nmove a control on your controller{}", m.target_label(t),
+                                bound.as_deref().map(|c| format!(" (now {})", control_label(c))).unwrap_or_default()),
+        (None, Some((t, c))) => format!("{} = {}\ntap the next one", m.target_label(t), control_label(c)),
+        _ => "MIDI LEARN\ntap a button or knob".to_string(),
+    };
+    let bw = 76.0;
+    let buttons = if bound.is_some() { 2.0 } else { 1.0 };
+    egui::Frame::new().stroke(Stroke::new(1.5, PINK)).corner_radius(5.0).inner_margin(5.0).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let tw = (w - 13.0 - buttons * (bw + 6.0)).max(60.0);
+            ui.allocate_ui_with_layout(vec2(tw, TOUCH), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(tw);
+                ui.add(egui::Label::new(RichText::new(text).color(PINK).font(FontId::monospace(11.0))).wrap());
+            });
+            if let (Some(t), true) = (&picked, bound.is_some()) {
+                let r = toggle(ui, "UNBIND", false, OFF, vec2(bw, TOUCH));
+                m.rec(ui, "button", "learn-unbind", r.rect);
+                if r.clicked() {
+                    m.midi.unbind(t);
+                }
+            }
+            let r = toggle(ui, "DONE", true, PINK, vec2(bw, TOUCH));
+            m.rec(ui, "button", "learn-done", r.rect);
+            if r.clicked() {
+                m.set_learn_mode(false);
+            }
+        });
+    });
 }
 
 fn tabs(ui: &mut Ui, m: &mut Model, wrap: bool) {
@@ -631,6 +696,9 @@ pub fn draw(ui: &mut Ui, m: &mut Model) {
         });
         let mut rui = ui.new_child(egui::UiBuilder::new().max_rect(right));
         rui.set_clip_rect(right.expand(2.0));
+        if m.learn_mode {
+            learn_bar(&mut rui, m, right.width());
+        }
         effects_area(&mut rui, m, true);
     } else {
         // upright phone / narrow window: picture on top, the essentials, then the effects
@@ -655,6 +723,9 @@ pub fn draw(ui: &mut Ui, m: &mut Model) {
                 m.show_settings = !m.show_settings;
             }
         });
+        if m.learn_mode {
+            learn_bar(ui, m, w);
+        }
         if m.show_settings {
             egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
                 settings(ui, m, w);
@@ -815,7 +886,11 @@ fn popups(ctx: egui::Context, m: &mut Model, full: Rect) {
                 }
             }
             ui.label(format!("last message: {}", if m.midi.last.is_empty() { "-" } else { &m.midi.last }));
-            ui.colored_label(DIM, "Right-click or long-press any button or knob, then move a control to bind it.");
+            ui.add(egui::Label::new(RichText::new(if m.single_window {
+                "MIDI LEARN in the settings: tap a button or knob, move a control to bind it, tap the next one. Or long-press one."
+            } else {
+                "Right-click or long-press any button or knob, then move a control to bind it."
+            }).color(DIM)).wrap());
             ui.separator();
             let h = ui.available_height() - TOUCH - 14.0;
             egui::ScrollArea::vertical().id_salt("binds").max_height(h.max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
@@ -857,7 +932,7 @@ fn popups(ctx: egui::Context, m: &mut Model, full: Rect) {
                 let bw = ((ui.available_width() - 12.0) / 3.0).floor();
                 for (cmd, label) in [("scene_prev", "< PREV"), ("scene_next", "NEXT >")] {
                     let r = toggle(ui, label, false, OFF, vec2(bw, TOUCH));
-                    if r.clicked() {
+                    if r.clicked() && !m.learn_mode {
                         m.commands.push(cmd.to_string());
                     }
                     learnable(ui, m, &r, &format!("A:{cmd}"));

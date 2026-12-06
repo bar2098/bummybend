@@ -65,7 +65,8 @@ The controls reflow from a desktop window down to a phone held upright:
 - **Screens:** with a second screen plugged in, the clean output goes fullscreen on it by itself and the
   controls stay on the device. **SCREENS** moves either one (desktop).
 - **MIDI:** right-click or long-press any button or knob, then move a control on your controller.
-  Buttons light up when their effect is on. Bindings save by themselves and can be exported and
+  On phones, **MIDI LEARN** in the settings stays on until you switch it off: tap a button or knob, move
+  a control, tap the next one. Buttons light up when their effect is on. Bindings save by themselves and can be exported and
   imported ([an example](examples/midi/akai-midi-mix.json) for the AKAI MIDI Mix). A fresh install has
   no bindings.
 - **KILL ALL** latches: faders and knobs bound to effect amounts do nothing until they are brought back
@@ -156,7 +157,8 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   into every app as `--selftest`.
 - **UI:** the controls are laid out headless at twelve screen sizes, from a small phone held upright to
   1080p, at several zoom levels: every control must be on screen, at least 40 points to touch, and never
-  on top of another; taps and drags are simulated with real touch events.
+  on top of another; taps and drags are simulated with real touch events. MIDI learn mode is driven the same
+  way: tap a control, send a controller message, check the binding, tap the next one.
 - **JPEG BYTE CORRUPTION** has its own JPEG encoder and decoder in the core, so it is the same on every
   platform. Unit tests cover the tables, the transform, clean round trips and hundreds of damaged files; a
   further test (run by hand, it needs ffmpeg) decodes the same damaged files with ffmpeg and checks the

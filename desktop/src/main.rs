@@ -653,7 +653,7 @@ fn main() {
             shots::still(&out, &src, at, &opt("--res").unwrap_or("1920x1080".into()), patch.as_deref())
         } else {
             shots::ui(&out, &src, at, &opt("--size").unwrap_or("1280x760".into()), opt("--scale").and_then(|v| v.parse().ok()).unwrap_or(2.0),
-                      opt("--tab").as_deref(), patch.as_deref(), argv.iter().any(|a| a == "--phone"))
+                      opt("--tab").as_deref(), patch.as_deref(), argv.iter().any(|a| a == "--phone"), opt("--learn").as_deref())
         };
         match done {
             Ok(()) => println!("wrote {out}"),
