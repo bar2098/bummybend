@@ -5,6 +5,7 @@
 #   android/build.sh                 (needs: ANDROID_HOME or ~/Library/Android/sdk, an NDK, rustup target
 #                                     aarch64-linux-android, javac)
 #
+# BUMMY_DEBUG=1 makes a debuggable build for automated testing over adb (never for release).
 # Signing: set BUMMY_KEYSTORE / BUMMY_KEYSTORE_PASS / BUMMY_KEY_ALIAS for a release key; without them the APK is
 # signed with a throwaway debug key (fine for installing by hand, not for an app store).
 set -euo pipefail
@@ -36,8 +37,9 @@ find "$OUT/classes" -name '*.class' -print0 | xargs -0 "$BT/d8" --release --lib 
 
 echo "== package"
 "$BT/aapt2" compile --dir "$HERE/res" -o "$OUT/res.zip"
+# BUMMY_DEBUG=1: a debuggable build, which also accepts the test launch options (see MainActivity.applyExtras)
 "$BT/aapt2" link -I "$JAR" --manifest "$HERE/AndroidManifest.xml" --version-code "$CODE" --version-name "$VERSION" \
-  --min-sdk-version 26 --target-sdk-version 35 -o "$OUT/unsigned.apk" "$OUT/res.zip"
+  --min-sdk-version 26 --target-sdk-version 35 ${BUMMY_DEBUG:+--debug-mode} -o "$OUT/unsigned.apk" "$OUT/res.zip"
 (cd "$OUT/apk" && zip -q -r ../unsigned.apk classes.dex && zip -q -0 -r ../unsigned.apk lib)
 "$BT/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 

@@ -122,12 +122,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * Launch options, for automated tests and for setting a device up over adb:
+     * Launch options, for automated tests and for setting a device up over adb. Debug builds only
+     * (android/build.sh with BUMMY_DEBUG=1): a release build ignores them, so no other app can use them to
+     * change the patch or the bindings.
      *   --es patch '{"phaser":1.0,"res":"1280x720"}'   knobs and settings to apply
      *   --es bindings64 BASE64                          a MIDI bindings file (base64 of its text)
      *   --ez selftest true                              run the self-test and log its result
      */
     private void applyExtras(Intent intent) {
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
         String patch = intent.getStringExtra("patch");
         if (patch != null) Native.info("patch", patch);
         String bindings = intent.getStringExtra("bindings64");
