@@ -2,7 +2,7 @@
 //! through the C functions declared in ios/bummy.h; everything else is the shared core.
 #![cfg(target_os = "ios")]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};

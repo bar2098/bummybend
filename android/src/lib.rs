@@ -2,7 +2,7 @@
 //! calls in here; everything else is the shared core.
 #![cfg(target_os = "android")]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;

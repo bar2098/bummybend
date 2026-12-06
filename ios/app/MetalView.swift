@@ -19,7 +19,7 @@ final class MetalView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let screen = window?.windowScene?.screen else { return }
+        guard let screen = window?.windowScene?.screen ?? window?.screen else { return }
         contentScaleFactor = screen.nativeScale
         let now = (w: Int(bounds.width * screen.nativeScale), h: Int(bounds.height * screen.nativeScale))
         if now != pixels {
