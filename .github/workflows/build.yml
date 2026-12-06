@@ -1,4 +1,5 @@
-# Tests on Linux, macOS and Windows, then a packaged build for every platform, each self-tested before upload:
+# Tests on Linux, macOS and Windows, then a packaged build for every platform; the desktop ones are self-tested
+# before upload:
 #
 #   Linux    bummybend-<version>-x86_64.AppImage
 #   macOS    bummybend-<version>-macos-arm64.zip / -macos-x64.zip   (bummybend.app)
@@ -28,10 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14, windows-latest]
+        os: [ubuntu-22.04, macos-26, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Software Vulkan (CI machines have no GPU)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
@@ -45,7 +46,7 @@ jobs:
     needs: test
     runs-on: ubuntu-22.04 # an older glibc: the AppImage runs on more systems
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
@@ -56,7 +57,7 @@ jobs:
         run: |
           app=(dist/*.AppImage)
           APPIMAGE_EXTRACT_AND_RUN=1 "${app[0]}" --selftest
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: dist/*.AppImage
@@ -68,19 +69,31 @@ jobs:
       fail-fast: false
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    runs-on: macos-14
+    runs-on: macos-26 # Apple silicon
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --locked --release -p desktop --target ${{ matrix.target }}
       - name: bummybend.app
         run: BUNDLE_FFMPEG=1 TARGET=${{ matrix.target }} VERSION="$(git describe --tags --always)" desktop/package/macos.sh
-      - name: Self-test the app
-        if: matrix.target == 'aarch64-apple-darwin' # the runner is Apple silicon
-        run: dist/bummybend.app/Contents/MacOS/bummybend --selftest
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Self-test the app (the Intel build runs under Rosetta)
+        run: |
+          run=(dist/bummybend.app/Contents/MacOS/bummybend --selftest)
+          if [ "${{ matrix.target }}" = x86_64-apple-darwin ]; then
+            if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+              echo "::warning::no Rosetta on this runner: the Intel build was not run"
+              exit 0
+            fi
+            run=(arch -x86_64 "${run[@]}")
+          fi
+          code=0
+          "${run[@]}" || code=$?
+          # 2: the runner has no usable GPU, so the reference patches could not run at all
+          if [ "$code" = 2 ]; then echo "::warning::no usable GPU on this runner: the self-test could not run"; code=0; fi
+          exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-${{ matrix.target }}
           path: dist/*.zip
@@ -90,7 +103,7 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: cargo build --locked --release -p desktop
@@ -104,8 +117,14 @@ jobs:
           (cd dist && 7z a -tzip "bummybend-$VERSION-windows-x64.zip" bummybend > /dev/null)
       - name: Self-test the exe
         shell: bash
-        run: dist/bummybend/bummybend.exe --selftest > selftest.txt; code=$?; cat selftest.txt; exit $code
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        run: |
+          code=0
+          dist/bummybend/bummybend.exe --selftest > selftest.txt || code=$?
+          cat selftest.txt
+          # 2: the runner has no usable GPU, so the reference patches could not run at all
+          if [ "$code" = 2 ]; then echo "::warning::no usable GPU on this runner: the self-test could not run"; code=0; fi
+          exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: dist/*.zip
@@ -115,7 +134,7 @@ jobs:
     needs: test
     runs-on: ubuntu-22.04 # ships the Android SDK, an NDK and a JDK
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: rustup target add aarch64-linux-android
@@ -132,7 +151,7 @@ jobs:
             export BUMMY_KEYSTORE="$RUNNER_TEMP/release.keystore"
           fi
           VERSION="$(git describe --tags --always)" android/build.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
           path: dist/*.apk
@@ -140,15 +159,15 @@ jobs:
 
   ios:
     needs: test
-    runs-on: macos-14
+    runs-on: macos-26 # the Xcode project needs Xcode 16 or newer
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: rustup target add aarch64-apple-ios
       - name: Unsigned IPA (sideloading tools sign it with the user's own Apple ID)
         run: VERSION="$(git describe --tags --always)" ios/build.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios
           path: dist/*.ipa
@@ -161,11 +180,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           generate_release_notes: true
           files: |
