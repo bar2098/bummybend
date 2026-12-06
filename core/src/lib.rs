@@ -1,5 +1,6 @@
 //! bummybend's core, shared by every platform: the GPU engine, the controls, MIDI, scenes and the self-test.
 pub mod app;
+pub mod convert;
 pub mod derived;
 pub mod engine;
 pub mod meta;

@@ -108,6 +108,20 @@ struct Shell {
     run: Option<Running>,
 }
 
+/// Steam Deck: hold the GPU at full clock while bummybend runs (it idles at 200 MHz and takes seconds to
+/// ramp up, which drops frames when heavy effects are switched on). Uses the optional helper described in
+/// docs/steam-deck.md; without it this does nothing.
+fn gpu_clock(level: &str) {
+    const HELPER: &str = "/etc/bummybend/gpu-level";
+    if cfg!(target_os = "linux") && std::path::Path::new(HELPER).exists() {
+        let ok = std::process::Command::new("sudo").args(["-n", HELPER, level]).stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if ok && level == "high" {
+            println!("GPU held at full clock while bummybend runs");
+        }
+    }
+}
+
 fn data_dir() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").or(std::env::var_os("USERPROFILE")).unwrap_or_default());
     if cfg!(target_os = "macos") {
@@ -458,7 +472,9 @@ impl Running {
         let mut extra = Vec::new();
         if let Some(t) = &ui_tex {
             let v = t.texture.create_view(&Default::default());
-            let scale = self.ui.window.scale_factor() as f32;
+            // Linux desktops report display scaling unreliably through X11; like the original app, draw at
+            // 1:1 there and leave the size to the UI - / + buttons. macOS and Windows scale factors are exact.
+            let scale = if cfg!(target_os = "linux") { 1.0 } else { self.ui.window.scale_factor() as f32 };
             extra = self.app.draw_controls(&mut enc, &v, [self.ui.config.width, self.ui.config.height], scale);
         }
         self.queue.submit(extra.into_iter().chain([enc.finish()]));
@@ -610,12 +626,24 @@ impl ApplicationHandler for Shell {
         }
     }
 
-    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if QUIT.load(std::sync::atomic::Ordering::Relaxed) {
+            // Ctrl-C / kill: leave the same way as closing the window (state saved, GPU clock restored)
+            if let Some(r) = self.run.as_mut() {
+                r.app.flush();
+                r.source = None;
+                r.source2 = None;
+            }
+            el.exit();
+            return;
+        }
         if let Some(r) = self.run.as_mut() {
             r.tick(self.args.fps);
         }
     }
 }
+
+static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
@@ -650,6 +678,11 @@ fn main() {
     }
     let event_loop = builder.build().expect("event loop");
     event_loop.set_control_flow(ControlFlow::Poll);
+    let _ = ctrlc::set_handler(|| QUIT.store(true, std::sync::atomic::Ordering::Relaxed));
+    gpu_clock("high");
     let mut shell = Shell { args, run: None };
-    event_loop.run_app(&mut shell).expect("run");
+    let result = event_loop.run_app(&mut shell);
+    drop(shell); // stops ffmpeg and the sound helpers
+    gpu_clock("auto");
+    result.expect("run");
 }

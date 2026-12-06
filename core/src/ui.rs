@@ -124,6 +124,7 @@ impl Default for Model {
 const OFF: Color32 = Color32::from_rgb(38, 38, 46);
 const PINK: Color32 = Color32::from_rgb(255, 77, 179);
 const TEAL: Color32 = Color32::from_rgb(64, 191, 166);
+const LATCHED: Color32 = Color32::from_rgb(255, 170, 60);
 const DIM: Color32 = Color32::from_rgb(150, 150, 160);
 /// smallest side of anything meant to be touched, in points
 pub const TOUCH: f32 = 40.0;
@@ -211,7 +212,7 @@ fn toggle_text(ui: &mut Ui, label: &str, on: bool, color: Color32, size: Vec2, o
 }
 
 /// A knob: drag up / right to raise, down / left to lower. Returns the response; `value` is 0..1.
-fn knob(ui: &mut Ui, label: &str, value: &mut f64, size: f32, color: Color32, percent: bool) -> Response {
+fn knob(ui: &mut Ui, label: &str, value: &mut f64, size: f32, color: Color32, percent: bool, latched: bool) -> Response {
     let font = FontId::monospace(11.0);
     let total = vec2(size.max(TOUCH) + 6.0, size + 34.0);
     let (rect, mut resp) = ui.allocate_exact_size(total, Sense::click_and_drag());
@@ -239,15 +240,16 @@ fn knob(ui: &mut Ui, label: &str, value: &mut f64, size: f32, color: Color32, pe
             }).collect();
             p.add(egui::Shape::line(pts, Stroke::new(3.0, col)));
         };
-        arc(0.0, 1.0, Color32::from_rgb(45, 45, 54));
+        // latched (after KILL ALL / at startup): its MIDI control does nothing until it is brought to zero
+        arc(0.0, 1.0, if latched { LATCHED } else { Color32::from_rgb(45, 45, 54) });
         let v = *value as f32;
         if v > 0.0 {
             arc(0.0, v, color);
         }
         let a = ang(v);
         p.circle_filled(c + vec2(a.cos(), a.sin()) * r * 0.48, 2.6, color);
-        let txt = if percent { format!("{:.0}%", *value * 100.0) } else { format!("{:.0}", *value * 100.0) };
-        p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, txt, font, Color32::from_rgb(220, 220, 228));
+        let txt = if latched { "TO 0".to_string() } else if percent { format!("{:.0}%", *value * 100.0) } else { format!("{:.0}", *value * 100.0) };
+        p.text(rect.center_bottom(), Align2::CENTER_BOTTOM, txt, font, if latched { LATCHED } else { Color32::from_rgb(220, 220, 228) });
     }
     resp
 }
@@ -259,8 +261,10 @@ fn learnable(ui: &Ui, m: &mut Model, resp: &Response, target: &str) {
         m.popup = Popup::Learn;
     }
     if let Some(ctl) = m.midi.control_for(target) {
-        let col = if m.midi.latched.contains(ctl) { Color32::from_rgb(255, 179, 77) } else { PINK };
-        ui.painter().circle_filled(resp.rect.right_top() + vec2(-6.0, 6.0), 3.5, col);
+        let col = if m.midi.latched.contains(ctl) { LATCHED } else { PINK };
+        // knobs: beside the dial, clear of the label; buttons: in the corner
+        let at = if target.starts_with("P:") { resp.rect.right_top() + vec2(-5.0, 20.0) } else { resp.rect.right_top() + vec2(-7.0, 7.0) };
+        ui.painter().circle_filled(at, 3.5, col);
     }
 }
 
@@ -291,7 +295,8 @@ fn strip(ui: &mut Ui, m: &mut Model, e: &'static Effect) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut one = |ui: &mut Ui, m: &mut Model, key: String, label: &str, size: f32, pct: bool| {
             let mut v = m.patch.g(&key);
-            let r = knob(ui, label, &mut v, size, kc, pct);
+            let latched = m.midi.control_for(&format!("P:{key}")).is_some_and(|c| m.midi.latched.contains(c));
+            let r = knob(ui, label, &mut v, size, kc, pct, latched);
             if r.changed() {
                 m.patch.set(&key, v);
             }
@@ -509,13 +514,13 @@ fn switches(ui: &mut Ui, m: &mut Model, w: f32) {
                 }
             });
             if !m.midi.latched.is_empty() {
-                ui.colored_label(Color32::from_rgb(255, 179, 77), format!("{} faders latched: bring to zero", m.midi.latched.len()));
+                ui.colored_label(LATCHED, format!("{} MIDI controls latched (orange):\nturn each to zero to wake it", m.midi.latched.len()));
             } else if !m.midi_ports.is_empty() {
                 ui.add(egui::Label::new(RichText::new(format!("MIDI: {}", m.midi_ports.join(", "))).color(PINK)).truncate());
             }
         });
         let mut v = m.patch.g("mix");
-        let r = knob(ui, "MIX", &mut v, 46.0, Color32::from_rgb(242, 242, 242), true);
+        let r = knob(ui, "MIX", &mut v, 46.0, Color32::from_rgb(242, 242, 242), true, false);
         if r.changed() {
             m.patch.set("mix", v);
         }
