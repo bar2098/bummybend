@@ -13,9 +13,6 @@ use crate::patch::Patch;
 const ZERO: f64 = 3.0 / 127.0;
 pub const ACTIONS: [(&str, &str); 6] = [("random", "RANDOM"), ("kill", "KILL ALL"), ("snap", "SNAP"), ("scene_next", "NEXT SCENE"),
                                         ("scene_prev", "PREVIOUS SCENE"), ("fullscreen", "OUTPUT FULLSCREEN")];
-/// Bindings shipped with bummybend, used the first time a known controller is plugged in.
-pub const DEFAULT_BINDINGS: [(&str, &str); 1] = [("midi mix", include_str!("../../../bindings/akai-midi-mix.json"))];
-
 pub fn control_label(key: &str) -> String {
     let p: Vec<&str> = key.split(':').collect();
     if p.len() != 3 {
@@ -97,18 +94,6 @@ impl Midi {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         self.from_json(&serde_json::from_str(&text).map_err(|e| e.to_string())?);
         Ok(())
-    }
-    /// First run with a known controller: the bindings bummybend ships for it.
-    pub fn load_default_for(&mut self, port: &str) -> bool {
-        for (key, json) in DEFAULT_BINDINGS {
-            if port.to_lowercase().contains(key) {
-                if let Ok(v) = serde_json::from_str(json) {
-                    self.from_json(&v);
-                    return true;
-                }
-            }
-        }
-        false
     }
 
     /// Latch every fader/knob bound to one of `targets`: it does nothing until it is brought back to zero.
@@ -264,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn learn_ignores_earlier_moves_and_default_bindings_load() {
+    fn learn_ignores_earlier_moves() {
         let (mut m, mut p) = (Midi::default(), Patch::default());
         m.push("x", cc(16, 40));
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -274,8 +259,5 @@ mod tests {
         m.process(&mut p);
         assert_eq!(m.bindings.get("cc:1:19").map(String::as_str), Some("P:phaser"));
         assert!(!m.bindings.contains_key("cc:1:16"));
-        let mut d = Midi::default();
-        assert!(d.load_default_for("MIDI Mix:MIDI Mix MIDI 1 28:0"));
-        assert!(d.bindings.len() > 30);
     }
 }

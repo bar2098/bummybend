@@ -140,7 +140,7 @@ pub fn style(ctx: &egui::Context) {
         s.visuals.extreme_bg_color = Color32::from_rgb(30, 30, 37);
         s.spacing.item_spacing = vec2(6.0, 6.0);
         s.spacing.button_padding = vec2(10.0, 6.0);
-        s.spacing.interact_size = vec2(TOUCH, TOUCH);
+        s.spacing.interact_size = vec2(TOUCH, 26.0);
         s.spacing.scroll.bar_width = 6.0;
         s.override_font_id = Some(FontId::monospace(13.0));
     });
@@ -186,6 +186,11 @@ impl Model {
 
 /// A flat button that is lit when `on`.
 fn toggle(ui: &mut Ui, label: &str, on: bool, color: Color32, size: Vec2) -> Response {
+    toggle_text(ui, label, on, color, size, Color32::from_rgb(205, 205, 215))
+}
+
+/// `off_text`: the label's colour while the button is not lit (tabs use their group's colour).
+fn toggle_text(ui: &mut Ui, label: &str, on: bool, color: Color32, size: Vec2, off_text: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let mut fill = if on { color } else { OFF };
@@ -196,7 +201,7 @@ fn toggle(ui: &mut Ui, label: &str, on: bool, color: Color32, size: Vec2) -> Res
             fill = fill.gamma_multiply(1.35);
         }
         ui.painter().rect_filled(rect, 5.0, fill);
-        let text = if on { Color32::BLACK } else { Color32::from_rgb(205, 205, 215) };
+        let text = if on { Color32::BLACK } else { off_text };
         let font = FontId::monospace(if size.x < 60.0 { 12.0 } else { 13.0 });
         let galley = ui.painter().layout(label.to_string(), font, text, size.x - 8.0);
         let pos = rect.center() - galley.size() / 2.0;
@@ -529,7 +534,7 @@ fn tabs(ui: &mut Ui, m: &mut Model, wrap: bool) {
         let tab = |ui: &mut Ui, m: &mut Model, i: usize, label: String, color: Color32, name: &str| {
             let font = FontId::monospace(13.0);
             let wdt = ui.painter().layout_no_wrap(label.clone(), font, color).size().x + 20.0;
-            let r = toggle(ui, &label, m.tab == i, color, vec2(wdt.max(TOUCH), TOUCH));
+            let r = toggle_text(ui, &label, m.tab == i, color, vec2(wdt.max(TOUCH), TOUCH), color);
             m.rec(ui, "tab", name, r.rect);
             if r.clicked() {
                 m.tab = i;

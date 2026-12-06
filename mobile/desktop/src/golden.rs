@@ -19,7 +19,7 @@ pub fn run(dir: &Path, only: Option<&str>) -> bool {
     let fsize = (w * h * 4) as usize;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let (adapter, device, queue) = pollster_block(request_device(&instance, None)).expect("GPU");
+    let (adapter, device, queue) = block_on(request_device(&instance, None)).expect("GPU");
     let info = adapter.get_info();
     println!("golden test on {} ({:?}), f16={}", info.name, info.backend, device.features().contains(wgpu::Features::SHADER_F16));
 
@@ -90,7 +90,7 @@ fn bytemuck_f32(b: &[u8]) -> Vec<f32> {
 }
 
 /// Minimal block_on: the futures here resolve without needing a reactor.
-fn pollster_block<F: std::future::Future>(f: F) -> F::Output {
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
     use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
     fn raw() -> RawWaker {
         fn no(_: *const ()) {}
