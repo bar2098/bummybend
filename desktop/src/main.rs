@@ -414,6 +414,9 @@ impl Running {
             self.midi.send(msg);
         }
         let mut errors = Vec::new();
+        if !source::have_ffmpeg() {
+            errors.push("ffmpeg was not found: cameras, capture cards and videos need it".to_string());
+        }
         for s in [&self.source, &self.source2].into_iter().flatten() {
             let e = s.error();
             if !e.is_empty() {
@@ -690,7 +693,7 @@ fn main() {
         // no windows (used by CI on each packaged build): ffmpeg must answer, the H.264 effects must work
         // through it, and every reference patch must match on the GPU.
         // Exit 0: all good. 1: something failed. 2: all good except that this machine has no usable GPU.
-        let ffmpeg_ok = std::process::Command::new(source::ffmpeg()).arg("-version").output().is_ok_and(|o| o.status.success());
+        let ffmpeg_ok = source::have_ffmpeg();
         println!("ffmpeg: {}", if ffmpeg_ok { source::ffmpeg().display().to_string() } else { "MISSING".into() });
         let codec_ok = ffmpeg_ok && match codec::selftest() {
             Ok(s) => {

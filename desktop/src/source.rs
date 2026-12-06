@@ -15,7 +15,8 @@ const FAKE_1080P60: [(&str, &str); 1] = [("534d", "2109")]; // MacroSilicon MS21
 
 /// The ffmpeg to run. Packaged builds ship one next to the app. On Linux the system's ffmpeg comes first (it
 /// may have hardware decoding), with the bundled one as the fallback; on macOS and Windows the bundled one
-/// comes first. The current folder is never searched.
+/// comes first. An app started from an icon gets the system's bare PATH, so the folders package managers
+/// install into are looked at as well. The current folder is never searched.
 pub fn ffmpeg() -> PathBuf {
     let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     let bundled = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
@@ -23,8 +24,16 @@ pub fn ffmpeg() -> PathBuf {
     let on_path = std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths).filter(|d| d.is_absolute()).map(|d| d.join(exe)).find(|c| c.is_file())
     });
+    let usual = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"].iter()
+        .filter(|_| !cfg!(windows)).map(|d| Path::new(d).join(exe)).find(|c| c.is_file());
     let (first, second) = if cfg!(target_os = "linux") { (on_path, bundled) } else { (bundled, on_path) };
-    first.or(second).unwrap_or_else(|| PathBuf::from(exe))
+    first.or(second).or(usual).unwrap_or_else(|| PathBuf::from(exe))
+}
+
+/// Whether that ffmpeg answers at all (asked once). Without it there are no cameras, capture cards or videos.
+pub fn have_ffmpeg() -> bool {
+    static HAVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAVE.get_or_init(|| quiet(&mut Command::new(ffmpeg())).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()))
 }
 
 fn quiet(cmd: &mut Command) -> &mut Command {

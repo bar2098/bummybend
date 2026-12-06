@@ -211,8 +211,7 @@ impl Mangler {
 mod tests {
     #[test]
     fn h264_effects_work_with_this_ffmpeg() {
-        let have = std::process::Command::new(crate::source::ffmpeg()).arg("-version").output().is_ok_and(|o| o.status.success());
-        if !have {
+        if !crate::source::have_ffmpeg() {
             println!("skipped: no ffmpeg on this machine");
             return;
         }
