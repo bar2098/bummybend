@@ -2,7 +2,7 @@
  "bummybend": "midi bindings",
  "version": 1,
  "bindings": {
-  "cc:1:16": "A:kill",
+  "cc:1:16": "P:skew",
   "cc:1:17": "P:xor",
   "cc:1:18": "P:jpeg",
   "cc:1:19": "P:phaser",

@@ -134,6 +134,53 @@ pub fn fingerprint_of(patch_json: &str) -> Result<String, String> {
     Ok(fingerprint(&img, w, h).iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Time every effect on its own at a real resolution: milliseconds of GPU time per frame, slowest first.
+/// `progress` hears each effect's name before it runs (so a log shows which one was running if a GPU
+/// driver falls over). The first entry is the pipeline with one cheap effect on (the fixed cost).
+pub fn bench(w: u32, h: u32, only: Option<&str>, mut progress: impl FnMut(&str)) -> Result<Vec<(String, f32)>, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let (_adapter, device, queue) = crate::block_on(request_device(&instance, None))?;
+    let frames = test_frames(w, h, 2);
+    let mut eng = Engine::new(device.clone(), queue.clone());
+    eng.configure(w, h);
+    let mut run = |eng: &mut Engine, p: &Patch, n: u64| -> f32 {
+        eng.reset();
+        eng.upload2(&frames[1]);
+        // two frames to warm up (first-use allocations), then timed frames, each waited for
+        let mut total = 0.0;
+        for k in 0..n + 2 {
+            eng.upload(&frames[(k % 2) as usize]);
+            let t = std::time::Instant::now();
+            let mut enc = device.create_command_encoder(&Default::default());
+            eng.run(&mut enc, p, 500 + k);
+            queue.submit([enc.finish()]);
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            if k >= 2 {
+                total += t.elapsed().as_secs_f32() * 1000.0;
+            }
+        }
+        total / n as f32
+    };
+    let mut base = Patch::default();
+    base.set("xor", 0.01);
+    progress("(pipeline)");
+    let pipeline = run(&mut eng, &base, 6);
+    let mut out = vec![("(pipeline: decode + encode + pack)".to_string(), pipeline)];
+    let mut rows = Vec::new();
+    for e in &META.effects {
+        if META.set("CPU_STAGE").contains(&e.id) || only.is_some_and(|o| o != e.id) {
+            continue;
+        }
+        progress(&e.id);
+        let mut p = Patch::default();
+        p.set(&e.id, 1.0);
+        rows.push((e.id.clone(), run(&mut eng, &p, 4)));
+    }
+    rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out.extend(rows);
+    Ok(out)
+}
+
 /// Open the best GPU and run the self-test. Err = no usable GPU on this machine.
 pub fn run_headless(only: Option<&str>) -> Result<Report, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());

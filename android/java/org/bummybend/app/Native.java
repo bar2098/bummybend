@@ -18,7 +18,8 @@ final class Native {
     /** One frame. Call on the render thread only. */
     static native void render();
 
-    /** The next thing to do: "open\t<target>", "pick", "rescan", "midi\t<b0>\t<b1>\t<b2>"; null when there is none. */
+    /** The next thing to do: "open\t<target>", "pick", "rescan", "import", "export", "midi\t<b0>\t<b1>\t<b2>";
+     *  null when there is none. */
     static native String poll();
 
     /** phase: 0 down, 1 move, 2 up, 3 cancel. */
@@ -34,8 +35,11 @@ final class Native {
 
     static native void midi(String port, byte[] data, int offset, int count);
 
-    /** kind: "sources", "midi", "target", "status", "source", "errors". */
+    /** kind: "sources", "midi", "target", "status", "source", "errors", "bindings" (a bindings file's text). */
     static native void info(String kind, String value);
+
+    /** The MIDI bindings as the text of a bindings file. */
+    static native String bindings();
 
     static native String savedTarget();
 

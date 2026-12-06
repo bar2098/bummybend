@@ -25,13 +25,17 @@ final class Output implements DisplayManager.DisplayListener {
         manager = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
     }
 
+    private boolean listening;
+
     void start() {
-        manager.registerDisplayListener(this, new Handler(Looper.getMainLooper()));
+        if (!listening) manager.registerDisplayListener(this, new Handler(Looper.getMainLooper()));
+        listening = true;
         refresh();
     }
 
     void stop() {
-        manager.unregisterDisplayListener(this);
+        if (listening) manager.unregisterDisplayListener(this);
+        listening = false;
         hide();
     }
 

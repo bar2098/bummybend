@@ -2,6 +2,8 @@
 //! A shell (desktop window, Android activity, iOS view) owns the screens and the inputs, and calls in here.
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use egui_wgpu::wgpu;
@@ -52,7 +54,18 @@ pub struct App {
     target_fps: f32,
     /// sound level 0..1 for AUDIO MOVES KNOBS (None = no sound input)
     pub loudness: Option<f32>,
+    // ---- overload protection: never queue more GPU work than the GPU has finished
+    gpu_busy: Arc<AtomicBool>,
+    gpu_last_ms: Arc<AtomicU32>,
+    bend_recorded: bool,
+    overloaded_since: Option<Instant>,
+    gpu_error: Arc<Mutex<Option<String>>>,
 }
+
+/// A frame slower than this for `OVERLOAD_SECONDS` on a phone or tablet lowers the bend resolution one step:
+/// a GPU kept this far behind starves the system's own drawing, and some phone drivers do not survive it.
+const OVERLOAD_MS: f32 = 70.0;
+const OVERLOAD_SECONDS: f32 = 2.0;
 
 impl App {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, ui_format: wgpu::TextureFormat, data_dir: PathBuf) -> Self {
@@ -86,6 +99,13 @@ impl App {
         let (wanted_out_screen, wanted_ui_screen) = (screen(saved.out_screen), screen(saved.ui_screen));
         let _ = model.midi.load(&data_dir.join("midi.json"));
         model.midi.changed = false;
+        // a GPU error (out of memory, a driver refusing a shader) must never take the app down mid-show
+        let gpu_error = Arc::new(Mutex::new(None));
+        let ge = gpu_error.clone();
+        device.on_uncaptured_error(Arc::new(move |e| {
+            log::error!("GPU error: {e}");
+            *ge.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.to_string());
+        }));
         let mut engine = Engine::new(device, queue);
         let (w, h) = model.patch.size();
         engine.configure(w, h);
@@ -94,6 +114,8 @@ impl App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
             new_frame: None, new_frame2: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
             last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
+            gpu_busy: Arc::new(AtomicBool::new(false)), gpu_last_ms: Arc::new(AtomicU32::new(0)), bend_recorded: false,
+            overloaded_since: None, gpu_error,
         };
         app.kill(); // every effect starts at 0; faders latched until brought up from zero
         app.model.scenes = app.scene_list();
@@ -316,6 +338,41 @@ impl App {
         }
         self.model.midi.update_lights(&self.model.patch);
 
+        // ---- overload protection
+        let _ = self.engine.device.poll(wgpu::PollType::Poll); // lets finished-work callbacks run
+        let gpu_error = self.gpu_error.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(e) = gpu_error {
+            // whatever was just switched on is more than this GPU can do: everything off, and say why
+            self.kill();
+            self.model.status = format!("GPU error, all effects switched off: {}", e.lines().next().unwrap_or(""));
+        }
+        let ms = f32::from_bits(self.gpu_last_ms.load(Ordering::Relaxed));
+        if ms > 0.0 {
+            let s = &mut self.model.stats;
+            s.gpu_ms = if s.gpu_ms == 0.0 { ms } else { s.gpu_ms + (ms - s.gpu_ms) * 0.2 };
+        }
+        if self.gpu_busy.load(Ordering::Relaxed) {
+            // The GPU has not finished the last bent frame: do not pile another one on top. The output keeps
+            // its last picture and the controls stay responsive; the frame rate shows the real pace.
+            return;
+        }
+        if self.model.single_window && self.model.stats.gpu_ms > OVERLOAD_MS {
+            let since = *self.overloaded_since.get_or_insert(now);
+            if (now - since).as_secs_f32() > OVERLOAD_SECONDS {
+                self.overloaded_since = None;
+                let res = &META.resolutions;
+                if let Some(next) = res.iter().position(|r| *r == self.model.patch.res).and_then(|i| res.get(i + 1)) {
+                    self.model.status = format!("GPU overloaded ({:.0} ms a frame): bend resolution lowered to {next}. Raise it again under BEND RES when the patch is lighter.", self.model.stats.gpu_ms);
+                    self.model.patch.res = next.clone();
+                    self.model.stats.gpu_ms = 0.0;
+                    self.gpu_last_ms.store(0, Ordering::Relaxed);
+                    self.model.actions.push(Action::Restart);
+                }
+            }
+        } else {
+            self.overloaded_since = None;
+        }
+
         let (w, h) = self.model.patch.size();
         if (w, h) != (self.engine.w, self.engine.h) {
             self.engine.configure(w, h);
@@ -353,6 +410,7 @@ impl App {
         let (ow, oh) = if out_w == 0 || out_h == 0 { (w, h) } else { (out_w, out_h) };
         self.engine.composite(enc, ow, oh, &patch);
         self.model.aspect = ow as f32 / oh as f32;
+        self.bend_recorded = true;
 
         self.fps_n += 1;
         let dt = self.fps_t.elapsed().as_secs_f32();
@@ -370,6 +428,20 @@ impl App {
             self.last_save = Instant::now();
             self.flush();
         }
+    }
+
+    /// Call right after submitting the frame's commands: starts timing the GPU work, and holds back the next
+    /// bent frame until this one is done.
+    pub fn frame_submitted(&mut self) {
+        if !std::mem::take(&mut self.bend_recorded) {
+            return;
+        }
+        self.gpu_busy.store(true, Ordering::Relaxed);
+        let (busy, last, t0) = (self.gpu_busy.clone(), self.gpu_last_ms.clone(), Instant::now());
+        self.engine.queue.on_submitted_work_done(move || {
+            last.store((t0.elapsed().as_secs_f32() * 1000.0).max(0.01).to_bits(), Ordering::Relaxed);
+            busy.store(false, Ordering::Relaxed);
+        });
     }
 
     /// Draw the output picture to a screen (HDMI out, the OUTPUT window).

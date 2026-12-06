@@ -59,19 +59,46 @@ fn rgb_to_yuv(r: u8, g: u8, b: u8) -> [u8; 3] {
      (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128) as u8]
 }
 
+/// Run `f(row index, row bytes)` over every row of `out`, split across up to four threads: a 1080p frame is
+/// two million pixels, sixty times a second, and phones have the cores to spare.
+fn par_rows(out: &mut [u8], row_bytes: usize, f: impl Fn(usize, &mut [u8]) + Sync) {
+    let rows = out.len() / row_bytes.max(1);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+    if threads <= 1 || rows < 64 {
+        for (y, row) in out.chunks_exact_mut(row_bytes).enumerate() {
+            f(y, row);
+        }
+        return;
+    }
+    let per = rows.div_ceil(threads);
+    std::thread::scope(|s| {
+        for (t, chunk) in out.chunks_mut(per * row_bytes).enumerate() {
+            let f = &f;
+            s.spawn(move || {
+                for (i, row) in chunk.chunks_exact_mut(row_bytes).enumerate() {
+                    f(t * per + i, row);
+                }
+            });
+        }
+    });
+}
+
 /// Fill `out` from a per-pixel source of (Y, U, V).
-fn from_yuv(t: Target, sw: usize, sh: usize, sample: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {
+fn from_yuv(t: Target, sw: usize, sh: usize, sample: impl Fn(usize, usize) -> [u8; 3] + Sync) -> Vec<u8> {
     let (dw, dh) = (t.w as usize, t.h as usize);
     let (xs, ys) = fit(sw, sh, dw, dh);
     let mut out = vec![0u8; t.bytes()];
     if t.yuv {
-        // black in YUYV is Y=16, U=V=128
-        for px in out.chunks_exact_mut(2) {
-            px[0] = 16;
-            px[1] = 128;
-        }
-        for (dy, &sy) in ys.iter().enumerate().filter(|(_, sy)| **sy != usize::MAX) {
-            let row = &mut out[dy * dw * 2..(dy + 1) * dw * 2];
+        par_rows(&mut out, dw * 2, |dy, row| {
+            // black in YUYV is Y=16, U=V=128
+            for px in row.chunks_exact_mut(2) {
+                px[0] = 16;
+                px[1] = 128;
+            }
+            let sy = ys[dy];
+            if sy == usize::MAX {
+                return;
+            }
             for dx in (0..dw - 1).step_by(2) {
                 let (x0, x1) = (xs[dx], xs[dx + 1]);
                 if x0 == usize::MAX || x1 == usize::MAX {
@@ -80,18 +107,21 @@ fn from_yuv(t: Target, sw: usize, sh: usize, sample: impl Fn(usize, usize) -> [u
                 let (a, b) = (sample(x0, sy), sample(x1, sy));
                 row[dx * 2..dx * 2 + 4].copy_from_slice(&[a[0], a[1], b[0], a[2]]);
             }
-        }
+        });
     } else {
-        for px in out.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
-        for (dy, &sy) in ys.iter().enumerate().filter(|(_, sy)| **sy != usize::MAX) {
-            let row = &mut out[dy * dw * 4..(dy + 1) * dw * 4];
+        par_rows(&mut out, dw * 4, |dy, row| {
+            for px in row.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+            let sy = ys[dy];
+            if sy == usize::MAX {
+                return;
+            }
             for (dx, &sx) in xs.iter().enumerate().filter(|(_, sx)| **sx != usize::MAX) {
                 let [y, u, v] = sample(sx, sy);
                 row[dx * 4..dx * 4 + 3].copy_from_slice(&yuv_to_rgb(y, u, v));
             }
-        }
+        });
     }
     out
 }
@@ -115,6 +145,23 @@ pub fn yuyv(t: Target, w: u32, h: u32, data: &[u8], row_stride: usize) -> Vec<u8
     let (w, h) = (w as usize, h as usize);
     if w < 2 || h == 0 || data.len() < (h - 1) * row_stride + w * 2 {
         return vec![0; t.bytes()];
+    }
+    if (t.w as usize, t.h as usize) == (w, h) && w % 2 == 0 {
+        // the usual case, a card sending exactly the bend resolution: no fitting, straight loops
+        let mut out = vec![0u8; t.bytes()];
+        if t.yuv {
+            // YUV in, YUV out: the card's bytes, untouched
+            par_rows(&mut out, w * 2, |y, row| row.copy_from_slice(&data[y * row_stride..y * row_stride + w * 2]));
+        } else {
+            par_rows(&mut out, w * 4, |y, row| {
+                let src = &data[y * row_stride..y * row_stride + w * 2];
+                for (px, yuyv) in row.chunks_exact_mut(8).zip(src.chunks_exact(4)) {
+                    let (a, b) = (yuv_to_rgb(yuyv[0], yuyv[1], yuyv[3]), yuv_to_rgb(yuyv[2], yuyv[1], yuyv[3]));
+                    px.copy_from_slice(&[a[0], a[1], a[2], 255, b[0], b[1], b[2], 255]);
+                }
+            });
+        }
+        return out;
     }
     from_yuv(t, w, h, |x, y| {
         let p = y * row_stride + (x & !1) * 2;
@@ -157,6 +204,23 @@ mod tests {
 
     const RGB: Target = Target { w: 64, h: 36, yuv: false };
     const YUV: Target = Target { w: 64, h: 36, yuv: true };
+
+    #[test]
+    fn same_size_fast_path_matches_the_general_one() {
+        let (w, h) = (128usize, 72usize); // tall enough to be split across threads
+        let src: Vec<u8> = (0..w * h * 2).map(|i| (i * 31 % 253) as u8).collect();
+        let t = Target { w: w as u32, h: h as u32, yuv: false };
+        let fast = yuyv(t, w as u32, h as u32, &src, w * 2);
+        let general = from_yuv(t, w, h, |x, y| {
+            let p = y * w * 2 + (x & !1) * 2;
+            [src[y * w * 2 + x * 2], src[p + 1], src[p + 3]]
+        });
+        assert_eq!(fast, general);
+        // and with padded rows (a stride wider than the picture)
+        let stride = w * 2 + 16;
+        let padded: Vec<u8> = (0..h).flat_map(|y| src[y * w * 2..(y + 1) * w * 2].iter().copied().chain([0u8; 16])).collect();
+        assert_eq!(yuyv(t, w as u32, h as u32, &padded, stride), fast);
+    }
 
     #[test]
     fn fits_without_stretching() {

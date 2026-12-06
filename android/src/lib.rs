@@ -116,6 +116,9 @@ pub extern "system" fn Java_org_bummybend_app_Native_surface<'l>(mut env: JNIEnv
         app.model.single_window = true;
         // not on phones yet: the ffmpeg-based codec effects, and the sound and second-source effects
         app.model.hidden = ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| bummycore::meta::META.set(s).iter().cloned()).collect();
+        if !app.data_dir.join("app.json").exists() {
+            app.model.patch.res = "1280x720".into(); // first run on a phone: a safe size; 1080p is under BEND RES
+        }
         let (w0, h0, yuv0) = app.frame_format();
         FMT_W.store(w0, Ordering::Relaxed);
         FMT_H.store(h0, Ordering::Relaxed);
@@ -192,6 +195,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
             extra = s.app.draw_controls(&mut enc, &v, *size, s.scale);
         }
         s.queue.submit(extra.into_iter().chain([enc.finish()]));
+        s.app.frame_submitted();
         if let Some((t, _)) = out_tex {
             s.queue.present(t);
         }
@@ -204,7 +208,8 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
                 Action::PickVideo { .. } => s.to_java.push_back("pick".into()),
                 Action::Rescan => s.to_java.push_back("rescan".into()),
                 Action::Snapshot => s.app.model.status = "Snapshots are not on Android yet.".into(),
-                Action::ExportBindings | Action::ImportBindings => s.app.model.status = "Binding files are not on Android yet.".into(),
+                Action::ExportBindings => s.to_java.push_back("export".into()),
+                Action::ImportBindings => s.to_java.push_back("import".into()),
                 _ => {}
             }
         }
@@ -214,7 +219,8 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
     });
 }
 
-/// The next thing the Java side must do ("open\t<target>", "pick", "rescan", "midi\t<3 bytes>"), or null.
+/// The next thing the Java side must do ("open\t<target>", "pick", "rescan", "import", "export",
+/// "midi\t<3 bytes>"), or null.
 #[no_mangle]
 pub extern "system" fn Java_org_bummybend_app_Native_poll<'l>(env: JNIEnv<'l>, _c: JClass<'l>) -> jstring {
     match with(|s| s.to_java.pop_front()).flatten() {
@@ -343,12 +349,27 @@ pub extern "system" fn Java_org_bummybend_app_Native_info<'l>(mut env: JNIEnv<'l
                 }
             }
             "target" => m.target = value,
+            // a bindings file the user picked: its text
+            "bindings" => match serde_json::from_str::<serde_json::Value>(&value) {
+                Ok(v) if v.get("bindings").is_some() || v.as_object().is_some_and(|o| o.keys().any(|k| k.matches(':').count() == 2)) => {
+                    m.midi.from_json(&v);
+                    m.status = format!("imported {} bindings", m.midi.bindings.len());
+                }
+                _ => m.status = "that file is not a bummybend bindings file".into(),
+            },
             "status" => m.status = value,
             "source" => m.stats.source = value,
             "errors" => m.stats.errors = value.lines().filter(|l| !l.is_empty()).map(str::to_string).collect(),
             _ => {}
         }
     });
+}
+
+/// The MIDI bindings as the text of a bindings file (for EXPORT).
+#[no_mangle]
+pub extern "system" fn Java_org_bummybend_app_Native_bindings<'l>(env: JNIEnv<'l>, _c: JClass<'l>) -> jstring {
+    let text = with(|s| serde_json::to_string_pretty(&s.app.model.midi.to_json()).unwrap_or_default()).unwrap_or_default();
+    env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 /// The saved input from the last run ("" if none).

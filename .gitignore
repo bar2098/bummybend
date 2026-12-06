@@ -25,3 +25,6 @@ dist/
 
 # Rust build output
 target/
+
+# Claude Code working folders
+.claude/

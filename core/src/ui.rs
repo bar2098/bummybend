@@ -58,6 +58,8 @@ pub struct Stats {
     pub source: String,
     pub errors: Vec<String>,
     pub gpu: String,
+    /// measured GPU time of one bent frame, in ms (0 until the first one finishes)
+    pub gpu_ms: f32,
 }
 
 /// A control's place on screen, recorded for the layout tests.
@@ -374,6 +376,17 @@ fn header(ui: &mut Ui, m: &mut Model) {
     let bad = s.skipped > 0 || s.late > 0;
     ui.colored_label(if bad { Color32::from_rgb(255, 102, 77) } else { Color32::from_rgb(128, 255, 128) },
                      format!("last second: {} skipped, {} late, slowest {:.0} ms", s.skipped, s.late, s.worst_ms));
+    if s.gpu_ms > 0.0 {
+        // measured, not estimated: how long the GPU really takes for one frame of the current patch
+        let budget = 1000.0 / 60.0;
+        let frac = s.gpu_ms / budget;
+        let col = if frac < 0.75 { Color32::from_rgb(102, 230, 102) } else if frac < 1.0 { Color32::from_rgb(255, 204, 51) } else { Color32::from_rgb(255, 77, 64) };
+        let text = if frac <= 1.0 { format!("GPU {:.1} of {budget:.1} ms", s.gpu_ms) } else { format!("GPU OVERLOADED: {:.0} ms a frame ({:.0} fps)", s.gpu_ms, 1000.0 / s.gpu_ms) };
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+        ui.painter().rect_filled(bar, 3.0, Color32::from_rgb(30, 30, 37));
+        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac.min(1.0), bar.height())), 3.0, col.gamma_multiply(0.55));
+        ui.painter().text(bar.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, text, FontId::monospace(11.0), Color32::WHITE);
+    }
     for e in &s.errors {
         ui.colored_label(Color32::from_rgb(255, 102, 77), e);
     }

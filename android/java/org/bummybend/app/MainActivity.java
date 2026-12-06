@@ -20,7 +20,7 @@ import java.util.List;
 
 /** One screen: the controls. The picture goes to the preview and, when one is plugged in, an external display. */
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
-    private static final int PICK_VIDEO = 1, ASK_CAMERA = 2;
+    private static final int PICK_VIDEO = 1, ASK_CAMERA = 2, IMPORT_BINDINGS = 3, EXPORT_BINDINGS = 4;
 
     private SurfaceView view;
     private Thread renderThread;
@@ -142,6 +142,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (started) output.start();
+    }
+
+    @Override
+    protected void onStop() {
+        // give the external display back to Android (it mirrors the device again) while the app is not in front
+        output.stop();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         stopRendering();
         capture.close();
@@ -195,6 +208,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             case "rescan":
                 sendSources();
                 break;
+            case "import": {
+                Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                open.addCategory(Intent.CATEGORY_OPENABLE);
+                open.setType("*/*"); // file managers disagree on what type a .json file is
+                startActivityForResult(open, IMPORT_BINDINGS);
+                break;
+            }
+            case "export": {
+                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                save.addCategory(Intent.CATEGORY_OPENABLE);
+                save.setType("application/json");
+                save.putExtra(Intent.EXTRA_TITLE, "bummybend-midi.json");
+                startActivityForResult(save, EXPORT_BINDINGS);
+                break;
+            }
             case "midi":
                 if (p.length == 4) midi.send(new byte[] {(byte) Integer.parseInt(p[1]), (byte) Integer.parseInt(p[2]), (byte) Integer.parseInt(p[3])});
                 break;
@@ -263,8 +291,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
-        if (code != PICK_VIDEO || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (code == IMPORT_BINDINGS) {
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                // a bindings file is a few kilobytes: refuse anything that clearly is not one
+                for (int n; (n = in.read(buf)) > 0 && text.size() < 1 << 20; ) text.write(buf, 0, n);
+                Native.info("bindings", text.toString("UTF-8"));
+            } catch (java.io.IOException | RuntimeException e) {
+                Native.info("status", "could not read that file: " + e.getMessage());
+            }
+            return;
+        }
+        if (code == EXPORT_BINDINGS) {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                out.write(Native.bindings().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                Native.info("status", "exported the MIDI bindings");
+            } catch (java.io.IOException | RuntimeException e) {
+                Native.info("status", "could not write that file: " + e.getMessage());
+            }
+            return;
+        }
+        if (code != PICK_VIDEO) return;
         try {
             // keep access across restarts, so the video is still there next time
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);

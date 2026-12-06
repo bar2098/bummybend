@@ -199,7 +199,9 @@ impl Uvc {
         let _ = rusb::disable_device_discovery(); // Android: apps may not scan the bus, only use the device they were given
         let ctx = rusb::Context::new().map_err(err("USB"))?;
         let handle = unsafe { ctx.open_device_with_fd(fd) }.map_err(err("opening the USB device"))?;
-        Self::start(ctx, handle, want_w, want_h, frames, status)
+        // Java already claimed the video interfaces on this file descriptor (taking them from any system
+        // driver), so there is nothing to detach: asking the kernel to would fail with "busy".
+        Self::start(ctx, handle, false, want_w, want_h, frames, status)
     }
 
     /// Open the first USB video device on this machine (desktop; needs permission to use the USB device).
@@ -209,7 +211,7 @@ impl Uvc {
             let Ok(config) = dev.active_config_descriptor() else { continue };
             if config.interfaces().any(|i| i.descriptors().any(|d| d.class_code() == 0x0E && d.sub_class_code() == 2)) {
                 let handle = dev.open().map_err(err("opening the USB video device"))?;
-                return Self::start(ctx.clone(), handle, want_w, want_h, frames, status);
+                return Self::start(ctx.clone(), handle, true, want_w, want_h, frames, status);
             }
         }
         Err("no USB video device found".into())
@@ -220,7 +222,7 @@ impl Uvc {
         &self.modes
     }
 
-    fn start(ctx: rusb::Context, handle: rusb::DeviceHandle<rusb::Context>, want_w: u32, want_h: u32, frames: SyncSender<Vec<u8>>,
+    fn start(ctx: rusb::Context, handle: rusb::DeviceHandle<rusb::Context>, detach: bool, want_w: u32, want_h: u32, frames: SyncSender<Vec<u8>>,
              status: impl Fn(String) + Send + 'static) -> Result<Uvc, String> {
         let dev = handle.device();
         let config = dev.active_config_descriptor().map_err(err("reading the device"))?;
@@ -247,7 +249,9 @@ impl Uvc {
         let modes = parse_modes(alt0.extra());
         let mode = best_mode(&modes, want_w, want_h).ok_or("the device offers no YUYV or MJPEG video")?;
 
-        let _ = handle.set_auto_detach_kernel_driver(true);
+        if detach {
+            let _ = handle.set_auto_detach_kernel_driver(true); // desktop: push the system's video driver aside
+        }
         handle.claim_interface(vs).map_err(err("claiming the video interface"))?;
 
         // UVC has no "stop" message for bulk devices: Windows and Linux clear the endpoint's halt state when a

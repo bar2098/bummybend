@@ -478,6 +478,7 @@ impl Running {
             extra = self.app.draw_controls(&mut enc, &v, [self.ui.config.width, self.ui.config.height], scale);
         }
         self.queue.submit(extra.into_iter().chain([enc.finish()]));
+        self.app.frame_submitted();
         if let Some(t) = out_tex {
             self.queue.present(t);
         }
@@ -648,6 +649,15 @@ static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let opt = |name: &str| argv.iter().position(|a| a == name).and_then(|i| argv.get(i + 1)).cloned();
+    if let Some(res) = opt("--bench") {
+        // development: GPU milliseconds per frame of every effect alone, at WxH
+        let (w, h) = res.split_once('x').map(|(w, h)| (w.parse().unwrap_or(1920), h.parse().unwrap_or(1080))).unwrap_or((1920, 1080));
+        match bummycore::selftest::bench(w, h, None, |_| {}) {
+            Ok(rows) => rows.iter().for_each(|(name, ms)| println!("{ms:8.1} ms  {name}")),
+            Err(e) => println!("no usable GPU: {e}"),
+        }
+        return;
+    }
     if let Some(patch) = opt("--fingerprint") {
         // development: the fingerprint of one patch on this GPU, to compare with another machine's
         println!("{}", bummycore::selftest::fingerprint_of(&patch).unwrap_or_else(|e| e));
