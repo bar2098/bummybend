@@ -29,6 +29,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private Player player;
     private Midi midi;
     private Output output;
+    private Usb usb;
+    private String target = "";
     private String pendingCamera;
     private boolean started;
 
@@ -43,6 +45,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         player = new Player();
         midi = new Midi(this);
         output = new Output(this);
+        usb = new Usb(this, new Usb.Listener() {
+            @Override
+            public void permission(String t, boolean granted) {
+                if (granted) openSource(t);
+                else Native.info("errors", "USB permission is needed to read the capture card.");
+            }
+
+            @Override
+            public void changed(String t, boolean attached) {
+                sendSources();
+                // a capture card that was just plugged in (or re-plugged) becomes the input by itself
+                if (attached) openSource(t);
+                else if (t.equals(target)) Native.info("errors", "the capture device was unplugged");
+            }
+        });
     }
 
     @Override
@@ -92,17 +109,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             started = true;
             midi.start();
             output.start();
+            usb.start();
             sendSources();
             if (getIntent().getBooleanExtra("selftest", false)) {
                 new Thread(() -> Native.info("status", Native.selftest())).start();
             }
+            // a USB capture card if one is plugged in; else what was open last time; else a camera
             String saved = Native.savedTarget();
-            List<String[]> cams = capture.list();
-            if (saved != null && !saved.isEmpty()) {
-                openSource(saved);
-            } else if (!cams.isEmpty()) {
-                openSource(cams.get(0)[1]); // a USB capture card if the phone exposes one, else the back camera
-            }
+            List<String[]> cards = usb.list(), cams = capture.list();
+            if (!cards.isEmpty()) openSource(cards.get(0)[1]);
+            else if (saved != null && !saved.isEmpty() && !saved.startsWith("usb:")) openSource(saved);
+            else if (!cams.isEmpty()) openSource(cams.get(0)[1]);
         }
     }
 
@@ -131,6 +148,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         player.close();
         midi.stop();
         output.stop();
+        usb.stop();
         super.onDestroy();
     }
 
@@ -187,18 +205,24 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void sendSources() {
         StringBuilder b = new StringBuilder();
+        for (String[] c : usb.list()) b.append(c[0]).append('\t').append(c[1]).append('\n');
         for (String[] c : capture.list()) b.append(c[0]).append('\t').append(c[1]).append('\n');
         Native.info("sources", b.toString());
     }
 
     private void openSource(String target) {
+        this.target = target;
         capture.close();
         player.close();
+        usb.close();
         Native.info("errors", "");
         Native.info("target", target);
         if (target.isEmpty()) return;
         try {
-            if (target.startsWith("cam:")) {
+            if (target.startsWith("usb:")) {
+                String desc = usb.open(target);
+                Native.info("source", desc == null ? "waiting for USB permission" : desc);
+            } else if (target.startsWith("cam:")) {
                 if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                     pendingCamera = target;
                     requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);

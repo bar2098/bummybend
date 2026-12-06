@@ -13,17 +13,18 @@ const VIDEO_EXT: [&str; 6] = ["mp4", "mkv", "mov", "webm", "avi", "m4v"];
 /// Capture chips whose advertised 1080p60 is really 30 real frames padded with empty ones.
 const FAKE_1080P60: [(&str, &str); 1] = [("534d", "2109")]; // MacroSilicon MS2109 (USB 2.0)
 
-/// The ffmpeg to run: next to the app (packaged builds), else the one on PATH.
+/// The ffmpeg to run. Packaged builds ship one next to the app. On Linux the system's ffmpeg comes first (it
+/// may have hardware decoding), with the bundled one as the fallback; on macOS and Windows the bundled one
+/// comes first. The current folder is never searched.
 pub fn ffmpeg() -> PathBuf {
     let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
-        for cand in [dir.join(exe), dir.join("../Resources").join(exe)] {
-            if cand.is_file() {
-                return cand;
-            }
-        }
-    }
-    PathBuf::from(exe)
+    let bundled = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+        .and_then(|dir| [dir.join(exe), dir.join("../Resources").join(exe)].into_iter().find(|c| c.is_file()));
+    let on_path = std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths).filter(|d| d.is_absolute()).map(|d| d.join(exe)).find(|c| c.is_file())
+    });
+    let (first, second) = if cfg!(target_os = "linux") { (on_path, bundled) } else { (bundled, on_path) };
+    first.or(second).unwrap_or_else(|| PathBuf::from(exe))
 }
 
 fn quiet(cmd: &mut Command) -> &mut Command {

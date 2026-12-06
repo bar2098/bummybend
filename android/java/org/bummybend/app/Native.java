@@ -26,7 +26,11 @@ final class Native {
 
     static native void frameYuv(ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRowStride, int uvRowStride, int uvPixelStride, int w, int h);
 
-    static native void frameUsb(ByteBuffer data, int len, int w, int h, boolean jpeg);
+    /** Start reading a USB capture card from an open UsbDeviceConnection's file descriptor. Returns a
+     *  description of the stream, or "ERROR: why". */
+    static native String usbStart(int fd);
+
+    static native void usbStop();
 
     static native void midi(String port, byte[] data, int offset, int count);
 

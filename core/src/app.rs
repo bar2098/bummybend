@@ -68,7 +68,7 @@ impl App {
                 p.k.entry(k).or_insert(v);
             }
             if !META.resolutions.contains(&p.res) {
-                p.res = "1280x720".into();
+                p.res = "1920x1080".into();
             }
             if META.codecs.iter().all(|c| c.id != p.enc) {
                 p.enc = "ulaw".into();

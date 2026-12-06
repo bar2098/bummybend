@@ -43,7 +43,9 @@ echo "== package"
 
 APK="$ROOT/dist/bummybend-$VERSION-android-arm64.apk"
 if [ -n "${BUMMY_KEYSTORE:-}" ]; then
-  "$BT/apksigner" sign --ks "$BUMMY_KEYSTORE" --ks-pass "pass:$BUMMY_KEYSTORE_PASS" --ks-key-alias "${BUMMY_KEY_ALIAS:-bummybend}" --out "$APK" "$OUT/aligned.apk"
+  # the password is read from the environment by apksigner itself: never put it on a command line
+  export BUMMY_KEYSTORE_PASS
+  "$BT/apksigner" sign --ks "$BUMMY_KEYSTORE" --ks-pass env:BUMMY_KEYSTORE_PASS --ks-key-alias "${BUMMY_KEY_ALIAS:-bummybend}" --out "$APK" "$OUT/aligned.apk"
 else
   KS="$ROOT/build/debug.keystore"
   [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 \

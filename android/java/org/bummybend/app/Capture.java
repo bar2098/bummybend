@@ -55,17 +55,17 @@ final class Capture {
         return ext;
     }
 
-    /** Open a camera. Returns a description ("1280x720 up to 60 fps") or throws with the reason. */
+    /** Open a camera. Returns a description ("1920x1080 up to 60 fps") or throws with the reason. */
     @SuppressLint("MissingPermission")
     String open(String id) throws Exception {
         close();
         CameraCharacteristics ch = manager.getCameraCharacteristics(id);
         StreamConfigurationMap map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         if (map == null) throw new Exception("camera " + id + " has no video modes");
-        // 1280x720 if it has it, else the biggest mode that is not larger than 1080p
+        // 1920x1080 if it has it, else the biggest mode that is not larger than that
         Size best = null;
         for (Size s : map.getOutputSizes(ImageFormat.YUV_420_888)) {
-            if (s.getWidth() == 1280 && s.getHeight() == 720) {
+            if (s.getWidth() == 1920 && s.getHeight() == 1080) {
                 best = s;
                 break;
             }

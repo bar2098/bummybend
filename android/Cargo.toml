@@ -21,3 +21,4 @@ ndk = "0.9"
 log = "0.4"
 android_logger = "0.15"
 zune-jpeg = "0.4"
+bummy-uvc = { path = "../uvc" }

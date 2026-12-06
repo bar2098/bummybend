@@ -31,7 +31,7 @@ impl Default for Patch {
         }
         k.insert("mix".into(), 1.0);
         Patch { k, enc: "ulaw".into(), enc_out: "same".into(), channels: 3, yuv: false, drift: true, pixel: false,
-                freeze: false, res: "1280x720".into() }
+                freeze: false, res: "1920x1080".into() }
     }
 }
 
@@ -79,7 +79,7 @@ impl Patch {
                 "bytes" => self.yuv = v.as_str() == Some("yuv"),
                 "drift" => self.drift = v.as_bool().unwrap_or(true),
                 "pixel" => self.pixel = v.as_bool().unwrap_or(false),
-                "res" => self.res = v.as_str().unwrap_or("1280x720").into(),
+                "res" => self.res = v.as_str().unwrap_or("1920x1080").into(),
                 _ => {
                     if let Some(f) = v.as_f64() {
                         if self.k.contains_key(key) {

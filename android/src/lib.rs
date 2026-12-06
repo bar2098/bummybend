@@ -14,7 +14,7 @@ use bummycore::midi::Parser;
 use bummycore::ui::{Action, Source};
 use bummycore::wgpu;
 use jni::objects::{JByteArray, JByteBuffer, JClass, JObject, JString};
-use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
+use jni::sys::{jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use ndk::native_window::NativeWindow;
 
@@ -42,8 +42,8 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 // the bend format, readable by capture threads without waiting for the renderer
-static FMT_W: AtomicU32 = AtomicU32::new(1280);
-static FMT_H: AtomicU32 = AtomicU32::new(720);
+static FMT_W: AtomicU32 = AtomicU32::new(1920);
+static FMT_H: AtomicU32 = AtomicU32::new(1080);
 static FMT_YUV: AtomicU32 = AtomicU32::new(0);
 
 fn target() -> Target {
@@ -116,9 +116,10 @@ pub extern "system" fn Java_org_bummybend_app_Native_surface<'l>(mut env: JNIEnv
         app.model.single_window = true;
         // not on phones yet: the ffmpeg-based codec effects, and the sound and second-source effects
         app.model.hidden = ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| bummycore::meta::META.set(s).iter().cloned()).collect();
-        if app.model.patch.res == "1920x1080" && !app.data_dir.join("app.json").exists() {
-            app.model.patch.res = "1280x720".into();
-        }
+        let (w0, h0, yuv0) = app.frame_format();
+        FMT_W.store(w0, Ordering::Relaxed);
+        FMT_H.store(h0, Ordering::Relaxed);
+        FMT_YUV.store(yuv0 as u32, Ordering::Relaxed);
         let info = adapter.get_info();
         log::info!("bummybend on {} ({:?}), f16={}", info.name, info.backend, app.engine.half);
         app.model.stats.gpu = info.name;
@@ -256,26 +257,56 @@ pub extern "system" fn Java_org_bummybend_app_Native_frameYuv<'l>(env: JNIEnv<'l
     with(|s| s.app.push_frame(frame));
 }
 
-/// A USB capture card frame: packed YUYV (jpeg == false) or one MJPEG picture (jpeg == true).
+fn decode_jpeg(bytes: &[u8], t: Target) -> Option<Vec<u8>> {
+    let opts = zune_jpeg::zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
+    let px = dec.decode().ok()?; // a damaged picture from the card: skip it
+    let (w, h) = dec.dimensions()?;
+    Some(convert::rgba(t, w as u32, h as u32, &px, w * 4, false))
+}
+
+static UVC: Mutex<Option<bummy_uvc::Uvc>> = Mutex::new(None);
+
+/// Start reading a USB capture card. `fd`: the open device from UsbDeviceConnection (Java keeps it open).
+/// Returns what it is streaming ("yuyv422 1280x720@60 ..."), or "ERROR: why".
 #[no_mangle]
-pub extern "system" fn Java_org_bummybend_app_Native_frameUsb<'l>(env: JNIEnv<'l>, _c: JClass<'l>, data: JByteBuffer<'l>, len: jint, w: jint, h: jint, jpeg: jboolean) {
-    let all = unsafe { buffer(&env, &data) };
-    let bytes = &all[..(len.max(0) as usize).min(all.len())];
+pub extern "system" fn Java_org_bummybend_app_Native_usbStart<'l>(env: JNIEnv<'l>, _c: JClass<'l>, fd: jint) -> jstring {
+    *UVC.lock().unwrap_or_else(|e| e.into_inner()) = None; // stop an earlier stream first
     let t = target();
-    let frame = if jpeg != 0 {
-        let opts = zune_jpeg::zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA);
-        let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
-        match dec.decode() {
-            Ok(px) => {
-                let (jw, jh) = dec.dimensions().unwrap_or((w as usize, h as usize));
-                convert::rgba(t, jw as u32, jh as u32, &px, jw * 4, false)
-            }
-            Err(_) => return, // a damaged picture from the card: skip it
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(2);
+    let started = bummy_uvc::Uvc::start_fd(fd, t.w, t.h, tx, |why| {
+        log::warn!("usb capture: {why}");
+        with(|s| s.app.model.stats.errors = vec![why]);
+    });
+    let text = match started {
+        Ok(uvc) => {
+            let mode = uvc.mode;
+            log::info!("usb capture: {} ({}); offered: {}", mode.describe(), uvc.link, uvc.modes().iter().map(|m| m.describe()).collect::<Vec<_>>().join(", "));
+            // frames are converted off the USB thread, so a slow frame never stalls the stream
+            std::thread::spawn(move || {
+                for frame in rx {
+                    let t = target();
+                    let out = if mode.mjpeg { decode_jpeg(&frame, t) } else { Some(convert::yuyv(t, mode.w, mode.h, &frame, mode.w as usize * 2)) };
+                    if let Some(out) = out {
+                        with(|s| s.app.push_frame(out));
+                    }
+                }
+            });
+            let text = format!("{}  ({})", mode.describe(), uvc.link.split(',').next().unwrap_or(""));
+            *UVC.lock().unwrap_or_else(|e| e.into_inner()) = Some(uvc);
+            text
         }
-    } else {
-        convert::yuyv(t, w as u32, h as u32, bytes, w as usize * 2)
+        Err(e) => {
+            log::error!("usb capture: {e}");
+            format!("ERROR: {e}")
+        }
     };
-    with(|s| s.app.push_frame(frame));
+    env.new_string(text).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bummybend_app_Native_usbStop<'l>(_env: JNIEnv<'l>, _c: JClass<'l>) {
+    *UVC.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Raw bytes from a MIDI controller.
