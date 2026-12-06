@@ -10,6 +10,7 @@ name = "bummybend_ios"
 crate-type = ["staticlib"]
 
 [target.'cfg(target_os = "ios")'.dependencies]
-bummycore = { path = "../core" }
+# h264: the H.264 effects, built in (there is no ffmpeg on a phone)
+bummycore = { path = "../core", features = ["h264"] }
 log = "0.4"
 serde_json = "1"

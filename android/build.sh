@@ -25,6 +25,8 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/apk/lib/arm64-v8a" "$ROOT/dist"
 echo "== native library (arm64)"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android26-clang"
 export CC_aarch64_linux_android="$TC/aarch64-linux-android26-clang" AR_aarch64_linux_android="$TC/llvm-ar"
+# C++ (OpenH264, for the H.264 effects): its runtime is linked in, so the APK carries no extra library
+export CXX_aarch64_linux_android="$TC/aarch64-linux-android26-clang++" CXXSTDLIB_aarch64_linux_android=c++_static
 # 16 KB pages: required by Android 15+ devices
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 (cd "$ROOT" && cargo build --release -p bummybend-android --target aarch64-linux-android)

@@ -28,10 +28,11 @@ struct Saved {
     midi_in: String,
 }
 
-/// Effects a phone can't run yet (hidden from its controls): the H.264 effects, and the sound and second-source
-/// effects.
+/// Effects a phone can't run yet (hidden from its controls): the sound and second-source effects.
 pub fn phone_hidden() -> HashSet<String> {
-    ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| META.set(s).iter().cloned()).filter(|id| id != "jpeg").collect()
+    // the compressed-video effects run in the core itself (the phone apps are built with its H.264 stage)
+    let here = |id: &String| id == "jpeg" || id == "h264drop" || id == "h264rep";
+    ["CPU_STAGE", "NEEDS_AUDIO", "NEEDS_SRC2"].iter().flat_map(|s| META.set(s).iter().cloned()).filter(|id| !here(id)).collect()
 }
 
 /// A stage that sits between the source and the engine on its own thread: frames go in, changed frames come
@@ -57,6 +58,9 @@ pub struct App {
     jpeg: Option<(crate::jpeg::Stage, (u32, u32, bool))>,
     /// The platform's H.264 stage, set by the shell while those effects are on. It comes after the JPEG stage.
     pub h264: Option<Box<dyn FrameStage>>,
+    /// The built-in H.264 stage (where the app is built with one), and the format and keyframe gap it was started for
+    #[cfg(feature = "h264")]
+    h264_own: Option<(crate::h264::Stage, (u32, u32, bool, i64))>,
     saved_json: String,
     last_save: Instant,
     fps_t: Instant,
@@ -143,7 +147,10 @@ impl App {
         let now = Instant::now();
         let mut app = App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
-            new_frame: None, new_frame2: None, jpeg: None, h264: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
+            new_frame: None, new_frame2: None, jpeg: None, h264: None,
+            #[cfg(feature = "h264")]
+            h264_own: None,
+            saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
             last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
             gpu_in_flight: Arc::new(AtomicU32::new(0)), gpu_last_ms: Arc::new(AtomicU32::new(0)), gpu_last_done: Arc::new(Mutex::new(now)),
             overloaded_since: None, gpu_error, gpu_watch,
@@ -181,6 +188,23 @@ impl App {
             frame = stage.latest();
         } else {
             self.jpeg = None;
+        }
+        #[cfg(feature = "h264")]
+        if crate::mosh::on(p) && !self.model.hidden.contains("h264drop") {
+            let (w, h, yuv) = self.frame_format();
+            // the keyframe gap is fixed when an encoder starts, so it restarts when that knob moves
+            let key = (w, h, yuv, crate::mosh::gap(p.g("h264drop_x")));
+            if self.h264_own.as_ref().is_none_or(|(_, k)| *k != key) {
+                self.h264_own = Some((crate::h264::Stage::start(w, h, yuv, key.3), key));
+            }
+            let stage = &self.h264_own.as_ref().unwrap().0;
+            stage.set(crate::mosh::Knobs::of(p));
+            if let Some(f) = frame.take() {
+                stage.push(f);
+            }
+            frame = stage.latest();
+        } else {
+            self.h264_own = None;
         }
         if let Some(stage) = &self.h264 {
             if let Some(f) = frame.take() {

@@ -49,8 +49,8 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
-The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects); everything else
-is in the one binary. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
+The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects' encoder and decoder);
+everything else is in the one binary. The phone apps need no ffmpeg: their H.264 codec is built in. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
 
 The controls reflow from a desktop window down to a phone held upright:
 
@@ -139,7 +139,7 @@ size, both without opening a window (the pictures on this page are made that way
 [GitHub Actions](.github/workflows/build.yml) runs the tests on Linux, macOS and Windows for every push,
 builds every package, self-tests the desktop ones, and publishes a release for every `v*` tag.
 
-    core/       the shared core: engine, UI, MIDI, scenes, the JPEG effect's codec, self-test
+    core/       the shared core: engine, UI, MIDI, scenes, the compressed-video effects, self-test
       shaders/  bend.wgsl: every effect, as WGSL compute passes
       data/     effects.json (the effect list), golden.* (reference fingerprints)
     desktop/    Linux / macOS / Windows shell: windows, ffmpeg capture, MIDI, sound, packaging
@@ -161,6 +161,11 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   platform. Unit tests cover the tables, the transform, clean round trips and hundreds of damaged files; a
   further test (run by hand, it needs ffmpeg) decodes the same damaged files with ffmpeg and checks the
   pictures agree.
+- **The H.264 effects** share one rule for which pieces of the stream reach the decoder (tested), with
+  ffmpeg as the codec on desktop and OpenH264 built into the phone apps. Tests of the built-in stage
+  (`cargo test -p bummycore --features h264`) check that a clean stream decodes to the picture, that
+  motion keeps being painted onto the old picture after a keyframe is thrown away, and that repeated
+  motion frames are decoded again.
 - **MIDI, capture and conversion** have unit tests (learn, latching, "send all" dumps, USB video
   descriptor parsing and frame assembly, pixel format conversion).
 
@@ -173,8 +178,10 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   handhelds switch their own screen off while video goes out (on Retroid devices the system setting is
   "turn off the screen when outputting video"): turn that off to see the controls.
 - **Performance:** phones start at 1280x720. 1080p is one tap away under BEND RES.
-- **Not on phones yet:** the H.264 effects (on desktop they run through ffmpeg), the sound effects, and
-  the second-source effects.
+- **The compressed-video effects** run on the CPU beside the GPU work, on their own threads. On a Retroid
+  Pocket 5 at 1280x720, JPEG BYTE CORRUPTION takes 8 ms a frame; the H.264 effects take about 33 ms, so the
+  moshed picture updates about 30 times a second while the output stays at 60.
+- **Not on phones yet:** the sound effects and the second-source effects.
 
 ## Steam Deck notes
 

@@ -15,7 +15,8 @@ name = "bummy-selftest"
 path = "src/selftest.rs"
 
 [target.'cfg(target_os = "android")'.dependencies]
-bummycore = { path = "../core" }
+# h264: the H.264 effects, built in (there is no ffmpeg on a phone)
+bummycore = { path = "../core", features = ["h264"] }
 jni = "0.21"
 ndk = "0.9"
 log = "0.4"

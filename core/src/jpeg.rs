@@ -363,7 +363,7 @@ fn read_block(r: &mut BitReader, blk: &mut [i16], last_dc: &mut i32, dc: &Huff, 
 }
 
 /// Run `f` over the items, split across up to four threads.
-fn par<T: Send>(items: &mut [T], f: impl Fn(&mut T) + Sync) {
+pub(crate) fn par<T: Send>(items: &mut [T], f: impl Fn(&mut T) + Sync) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
     if threads <= 1 || items.len() < 16 {
         items.iter_mut().for_each(f);

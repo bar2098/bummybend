@@ -103,7 +103,7 @@ struct Running {
     audio_in: Option<audio::AudioIn>,
     audio_out: Option<audio::AudioOut>,
     /// the running H.264 stage's keyframe gap and its live knobs (the stage itself is handed to the app)
-    h264: Option<(i64, std::sync::Arc<std::sync::Mutex<codec::Knobs>>)>,
+    h264: Option<(i64, std::sync::Arc<std::sync::Mutex<bummycore::mosh::Knobs>>)>,
     last_retry: Instant,
 }
 
@@ -224,10 +224,10 @@ impl Running {
     /// Start / stop the H.264 stage as its effects are switched on and off.
     fn update_stages(&mut self) {
         let p = &self.app.model.patch;
-        let knobs = codec::Knobs { h264drop: p.g("h264drop"), h264rep: p.g("h264rep"), h264rep_x: p.g("h264rep_x") };
-        let on = p.on("h264drop") || p.on("h264rep");
+        let knobs = bummycore::mosh::Knobs::of(p);
+        let on = bummycore::mosh::on(p);
         // the keyframe gap is fixed when an encoder starts, so restart it when that knob moves
-        let gap = codec::h264_gap(p.g("h264drop_x"));
+        let gap = bummycore::mosh::gap(p.g("h264drop_x"));
         if self.h264.as_ref().is_some_and(|(g, _)| !on || *g != gap) {
             self.h264 = None;
             self.app.h264 = None;

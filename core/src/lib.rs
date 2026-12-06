@@ -3,9 +3,12 @@ pub mod app;
 pub mod convert;
 pub mod derived;
 pub mod engine;
+#[cfg(feature = "h264")]
+pub mod h264;
 pub mod jpeg;
 pub mod meta;
 pub mod midi;
+pub mod mosh;
 pub mod patch;
 pub mod pyrandom;
 pub mod selftest;

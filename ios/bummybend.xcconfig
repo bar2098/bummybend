@@ -17,4 +17,5 @@ CODE_SIGN_STYLE = Automatic
 // the Rust core: its C functions (bummy.h) and the static library that ios/build.sh builds
 SWIFT_OBJC_BRIDGING_HEADER = bummy.h
 LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../target/aarch64-apple-ios/release"
-OTHER_LDFLAGS = -lbummybend_ios -liconv -framework Metal -framework QuartzCore -framework CoreGraphics
+// -lc++: the core's H.264 stage (OpenH264) is C++
+OTHER_LDFLAGS = -lbummybend_ios -liconv -lc++ -framework Metal -framework QuartzCore -framework CoreGraphics

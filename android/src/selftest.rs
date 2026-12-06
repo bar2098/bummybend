@@ -30,6 +30,16 @@ fn main() {
             }
             return;
         }
+        if only.as_deref() == Some("--h264") {
+            // the H.264 stage's CPU time for one frame (encode + decode): bummy-selftest --h264
+            for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
+                match (bummycore::h264::bench(w, h, false, 60), bummycore::h264::bench(w, h, true, 60)) {
+                    (Ok(rgb), Ok(yuv)) => println!("H.264 stage {w}x{h}: {rgb:.1} ms a frame (RGB), {yuv:.1} ms (YUV)"),
+                    (a, b) => println!("H.264 stage {w}x{h}: {}", a.err().or(b.err()).unwrap_or_default()),
+                }
+            }
+            return;
+        }
         if only.as_deref() == Some("--fingerprint") {
             println!("{}", bummycore::selftest::fingerprint_of(&std::env::args().nth(2).unwrap_or_default()).unwrap_or_else(|e| e));
             return;

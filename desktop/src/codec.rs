@@ -1,23 +1,16 @@
 //! Break H.264 video for real: frames go into an ffmpeg encoder, the compressed stream is edited on the way
 //! out, and a second ffmpeg decodes whatever is left. Keyframes are thrown away and/or motion frames are sent
-//! several times (datamosh). (JPEG BYTE CORRUPTION is in the shared core: bummycore::jpeg.)
+//! several times (datamosh): the rule is bummycore::mosh, shared with the phones' built-in H.264 stage.
+//! (JPEG BYTE CORRUPTION is in the shared core too: bummycore::jpeg.)
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 
-use bummycore::jpeg::Rng;
+use bummycore::mosh::{Knobs, Mosh};
 
 use crate::source::ffmpeg;
-
-/// The knob values the mangling thread reads live.
-#[derive(Clone, Copy, Default)]
-pub struct Knobs {
-    pub h264drop: f64,
-    pub h264rep: f64,
-    pub h264rep_x: f64,
-}
 
 pub struct CodecStage {
     pub knobs: Arc<Mutex<Knobs>>,
@@ -32,10 +25,6 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         return None;
     }
     hay[from..].windows(needle.len()).position(|w| w == needle).map(|i| i + from)
-}
-
-pub fn h264_gap(drop_x: f64) -> i64 {
-    10 + (drop_x * 290.0).round_ties_even() as i64
 }
 
 impl CodecStage {
@@ -78,7 +67,7 @@ impl CodecStage {
         // compressed bytes: damage them
         let (k2, st2) = (knobs.clone(), stop.clone());
         std::thread::spawn(move || {
-            let mut m = Mangler { out: dec_in, rng: Rng(0x9E37_79B9_7F4A_7C15), knobs: k2, first_idr: true };
+            let mut m = Mangler { out: dec_in, mosh: Mosh::default(), knobs: k2 };
             let (mut buf, mut chunk) = (Vec::<u8>::new(), vec![0u8; 1 << 16]);
             while !st2.load(Ordering::Relaxed) {
                 match enc_out.read(&mut chunk) {
@@ -123,9 +112,8 @@ impl Drop for CodecStage {
 
 struct Mangler {
     out: ChildStdin,
-    rng: Rng,
+    mosh: Mosh,
     knobs: Arc<Mutex<Knobs>>,
-    first_idr: bool,
 }
 
 impl Mangler {
@@ -155,16 +143,8 @@ impl Mangler {
             }
             i = p + 3;
         }
-        if idr {
-            // keyframe: the first one always goes through, later ones may be thrown away
-            if !std::mem::take(&mut self.first_idr) && self.rng.chance(k.h264drop) {
-                return;
-            }
-            let _ = self.out.write_all(au);
-            return;
-        }
-        let reps = if slice && self.rng.chance(k.h264rep) { 2 + (k.h264rep_x * 6.0).round_ties_even() as usize } else { 1 };
-        for _ in 0..reps {
+        // which units reach the decoder, and how often, is the same rule on every platform
+        for _ in 0..self.mosh.copies(idr, slice, k) {
             let _ = self.out.write_all(au);
         }
     }

@@ -37,6 +37,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Tests (unit, UI layout at phone / tablet / desktop sizes, every reference patch on the GPU)
         run: cargo test --locked -- --nocapture
+      - name: Tests of the phones' built-in H.264 stage (OpenH264, compiled from source)
+        if: runner.os != 'Windows'
+        run: cargo test --locked -p bummycore --features h264 --lib -- h264 mosh
 
   linux:
     needs: test
