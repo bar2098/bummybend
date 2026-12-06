@@ -47,7 +47,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | macOS | `…-macos-arm64.zip` (Apple silicon), `…-macos-x64.zip` (Intel Macs only) | Apple silicon tested (M4). The Intel build passes the self-test under Rosetta; it has not run on an Intel Mac. Unsigned: the first time, right-click the app and choose **Open**. |
 | Windows | `…-windows-x64.zip` | Needs a graphics driver with Vulkan (any current NVIDIA, AMD or Intel driver); there is no DirectX path. Passes the self-test under Wine, with Wine's Vulkan and with the Windows Vulkan loader and Mesa's Windows driver. Not yet run on a real Windows machine. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
-| iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
+| iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded) with the phone's cameras and video files. iPhones cannot use USB capture cards (iOS only supports them on iPads); HDMI output is not confirmed on a device yet. Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
 The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects' encoder and decoder);
 everything else is in the one binary. The phone apps need no ffmpeg: their H.264 codec is built in. Each uses the system's GPU driver: Vulkan on Linux, Windows and Android, Metal on macOS and iOS.
