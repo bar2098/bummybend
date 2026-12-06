@@ -38,8 +38,8 @@ struct Win {
 }
 
 impl Win {
-    fn new(instance: &wgpu::Instance, window: Arc<Window>) -> Self {
-        let surface = instance.create_surface(window.clone()).expect("surface");
+    fn new(instance: &wgpu::Instance, window: Arc<Window>) -> Result<Self, String> {
+        let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: wgpu::TextureFormat::Bgra8Unorm,
@@ -51,7 +51,7 @@ impl Win {
             view_formats: vec![],
             color_space: Default::default(),
         };
-        Win { window, surface, config }
+        Ok(Win { window, surface, config })
     }
     fn configure(&mut self, device: &wgpu::Device, adapter: &wgpu::Adapter, vsync: bool) {
         let caps = self.surface.get_capabilities(adapter);
@@ -525,12 +525,20 @@ impl ApplicationHandler for Shell {
         let out_w = Arc::new(el.create_window(Window::default_attributes().with_title("bummybend OUTPUT").with_inner_size(LogicalSize::new(960.0, 540.0))).expect("window"));
         let ui_w = Arc::new(el.create_window(Window::default_attributes().with_title("bummybend CONTROLS").with_inner_size(LogicalSize::new(1280.0, 760.0))).expect("window"));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let mut out = Win::new(&instance, out_w);
-        let mut ui = Win::new(&instance, ui_w);
-        let (adapter, device, queue) = match bummycore::block_on(bummycore::engine::request_device(&instance, Some(&out.surface))) {
-            Ok(g) => g,
+        let opened = Win::new(&instance, out_w).and_then(|out| Ok((out, Win::new(&instance, ui_w)?))).and_then(|(out, ui)| {
+            let gpu = bummycore::block_on(bummycore::engine::request_device(&instance, Some(&out.surface)))?;
+            Ok((out, ui, gpu))
+        });
+        let (mut out, mut ui, (adapter, device, queue)) = match opened {
+            Ok(o) => o,
             Err(e) => {
-                eprintln!("bummybend: {e}");
+                // started from an icon there is no console to read: say it in a window
+                let needs = if cfg!(target_os = "macos") { "a Mac with Metal" }
+                            else if cfg!(windows) { "a graphics driver with Vulkan: install the current NVIDIA, AMD or Intel driver" }
+                            else { "a graphics driver with Vulkan" };
+                let text = format!("bummybend could not open a GPU.\n\n{e}\n\nIt needs {needs}.");
+                eprintln!("{text}");
+                rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("bummybend").set_description(text).show();
                 el.exit();
                 return;
             }
@@ -679,17 +687,29 @@ fn main() {
         return;
     }
     if argv.iter().any(|a| a == "--selftest") {
-        // no windows: every reference patch through the GPU, and ffmpeg must answer (used by CI on each build)
+        // no windows (used by CI on each packaged build): ffmpeg must answer, the H.264 effects must work
+        // through it, and every reference patch must match on the GPU.
+        // Exit 0: all good. 1: something failed. 2: all good except that this machine has no usable GPU.
         let ffmpeg_ok = std::process::Command::new(source::ffmpeg()).arg("-version").output().is_ok_and(|o| o.status.success());
         println!("ffmpeg: {}", if ffmpeg_ok { source::ffmpeg().display().to_string() } else { "MISSING".into() });
+        let codec_ok = ffmpeg_ok && match codec::selftest() {
+            Ok(s) => {
+                println!("H.264 effects: {s}");
+                true
+            }
+            Err(e) => {
+                println!("H.264 effects: FAILED: {e}");
+                false
+            }
+        };
         match bummycore::selftest::run_headless(opt("--selftest").as_deref().filter(|c| !c.starts_with("--"))) {
             Ok(r) => {
                 println!("{}", r.summary());
-                std::process::exit(if r.ok() && ffmpeg_ok { 0 } else { 1 });
+                std::process::exit(if r.ok() && codec_ok { 0 } else { 1 });
             }
             Err(e) => {
                 println!("no usable GPU: {e}");
-                std::process::exit(2);
+                std::process::exit(if codec_ok { 2 } else { 1 });
             }
         }
     }

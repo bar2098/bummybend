@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use bummycore::app::FrameStage;
 use bummycore::mosh::{Knobs, Mosh};
 
 use crate::source::ffmpeg;
@@ -91,7 +92,7 @@ impl CodecStage {
     }
 }
 
-impl bummycore::app::FrameStage for CodecStage {
+impl FrameStage for CodecStage {
     fn push(&self, frame: Vec<u8>) {
         let _ = self.input.try_send(frame);
     }
@@ -108,6 +109,62 @@ impl Drop for CodecStage {
             let _ = p.wait();
         }
     }
+}
+
+/// The H.264 effects' whole path with this machine's ffmpeg: pictures in, the compressed stream edited,
+/// pictures out. First with the stream untouched (the picture that comes back must be the one that went in),
+/// then with every keyframe after the first thrown away and every motion frame sent three times (pictures
+/// must keep coming: the decoder has to live through it).
+pub fn selftest() -> Result<String, String> {
+    use std::time::{Duration, Instant};
+    const WANT: usize = 24;
+    let (w, h) = (320u32, 180u32);
+    let frames = bummycore::selftest::test_frames(w, h, 48);
+    // the mean brightness of every 16x16 block: what compression keeps
+    let blocks = |f: &[u8]| -> Vec<f32> {
+        let (bw, bh) = ((w / 16) as usize, (h / 16) as usize);
+        let mut sum = vec![0u32; bw * bh];
+        for y in 0..bh * 16 {
+            for x in 0..bw * 16 {
+                let i = (y * w as usize + x) * 4;
+                sum[(y / 16) * bw + x / 16] += f[i] as u32 + f[i + 1] as u32 + f[i + 2] as u32;
+            }
+        }
+        sum.iter().map(|&s| s as f32 / (256.0 * 3.0)).collect()
+    };
+    let run = |what: &str, gap: i64, knobs: Knobs| -> Result<Vec<u8>, String> {
+        let stage = CodecStage::start(w, h, false, gap, knobs).ok_or("ffmpeg did not start")?;
+        let (mut got, mut last, t) = (0, Vec::new(), Instant::now());
+        for k in 0.. {
+            if got >= WANT {
+                break;
+            }
+            if t.elapsed() > Duration::from_secs(120) {
+                return Err(format!("{what}: only {got} of {WANT} pictures came back in two minutes"));
+            }
+            stage.push(frames[k % frames.len()].clone());
+            std::thread::sleep(Duration::from_millis(16));
+            if let Some(f) = stage.latest() {
+                got += 1;
+                last = f;
+            }
+        }
+        if last.len() != (w * h * 4) as usize {
+            return Err(format!("{what}: a picture of {} bytes came back", last.len()));
+        }
+        Ok(last)
+    };
+    let clean = blocks(&run("untouched stream", 30, Knobs { drop: 0.0, rep: 0.0, rep_x: 0.0 })?);
+    let off = frames.iter().map(|f| blocks(f).iter().zip(&clean).map(|(a, b)| (a - b).abs()).sum::<f32>() / clean.len() as f32)
+        .fold(f32::MAX, f32::min);
+    if off > 4.0 {
+        return Err(format!("the untouched stream came back as another picture (off by {off:.1} of 255)"));
+    }
+    let moshed = run("edited stream", 10, Knobs { drop: 1.0, rep: 1.0, rep_x: 1.0 / 6.0 })?;
+    if moshed.chunks(4).all(|p| p[0] == moshed[0] && p[1] == moshed[1] && p[2] == moshed[2]) {
+        return Err("the edited stream decodes to a flat picture".into());
+    }
+    Ok(format!("{WANT} pictures through ffmpeg untouched (off by {off:.1} of 255), {WANT} with keyframes dropped and motion frames repeated"))
 }
 
 struct Mangler {
@@ -147,5 +204,18 @@ impl Mangler {
         for _ in 0..self.mosh.copies(idr, slice, k) {
             let _ = self.out.write_all(au);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn h264_effects_work_with_this_ffmpeg() {
+        let have = std::process::Command::new(crate::source::ffmpeg()).arg("-version").output().is_ok_and(|o| o.status.success());
+        if !have {
+            println!("skipped: no ffmpeg on this machine");
+            return;
+        }
+        println!("{}", super::selftest().expect("H.264 effects"));
     }
 }

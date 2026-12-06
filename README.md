@@ -44,13 +44,13 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | Platform | Package | Status |
 |---|---|---|
 | Linux, Steam Deck | `bummybend-<version>-x86_64.AppImage` | Tested on a Steam Deck: USB3 capture card in at 1080p60, HDMI out, MIDI controller, 60 fps. The tests and the AppImage's self-test also pass on stock Ubuntu 22.04 (software Vulkan). |
-| macOS | `…-macos-arm64.zip`, `…-macos-x64.zip` | Apple silicon tested (M4). The Intel build passes the self-test under Rosetta; it has not run on an Intel Mac. Unsigned: the first time, right-click the app and choose **Open**. |
-| Windows | `…-windows-x64.zip` | Passes the self-test under Wine (Vulkan). Not yet run on a real Windows machine, and the DirectX 12 path has not run at all. |
+| macOS | `…-macos-arm64.zip` (Apple silicon), `…-macos-x64.zip` (Intel Macs only) | Apple silicon tested (M4). The Intel build passes the self-test under Rosetta; it has not run on an Intel Mac. Unsigned: the first time, right-click the app and choose **Open**. |
+| Windows | `…-windows-x64.zip` | Needs a graphics driver with Vulkan (any current NVIDIA, AMD or Intel driver); there is no DirectX path. Passes the self-test under Wine, with Wine's Vulkan and with the Windows Vulkan loader and Mesa's Windows driver. Not yet run on a real Windows machine. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
 The desktop packages bundle ffmpeg (capture, video files, and the H.264 effects' encoder and decoder);
-everything else is in the one binary. The phone apps need no ffmpeg: their H.264 codec is built in. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
+everything else is in the one binary. The phone apps need no ffmpeg: their H.264 codec is built in. Each uses the system's GPU driver: Vulkan on Linux, Windows and Android, Metal on macOS and iOS.
 
 The controls reflow from a desktop window down to a phone held upright:
 
@@ -154,7 +154,8 @@ builds every package, self-tests the desktop ones, and publishes a release for e
 
 - **Engine:** 142 reference patches (every effect at two settings, plus combinations) run through the real
   GPU pipeline and are compared with stored fingerprints from the original engine. The same test is built
-  into every app as `--selftest`.
+  into every app as `--selftest`; on desktop it also sends pictures through the H.264 effects with the
+  packaged ffmpeg, untouched (the picture must come back) and with keyframes dropped and motion repeated.
 - **UI:** the controls are laid out headless at twelve screen sizes, from a small phone held upright to
   1080p, at several zoom levels: every control must be on screen, at least 40 points to touch, and never
   on top of another; taps and drags are simulated with real touch events. MIDI learn mode is driven the same

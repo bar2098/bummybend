@@ -10,8 +10,9 @@ crate-type = ["rlib"]
 [dependencies]
 egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
 egui-wgpu = { version = "0.38", default-features = false }
-# every backend is compiled only where it exists: Metal on Apple, Vulkan on Linux / Android / Windows, DX12 on Windows
-wgpu = { version = "30", default-features = false, features = ["metal", "vulkan", "dx12", "wgsl", "std", "parking_lot"] }
+# every backend is compiled only where it exists: Metal on Apple, Vulkan on Linux, Android and Windows.
+# No DirectX: Windows runs the same Vulkan path (and the same compiled shaders) as Linux and Android.
+wgpu = { version = "30", default-features = false, features = ["metal", "vulkan", "wgsl", "std", "parking_lot"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 bytemuck = "1"
