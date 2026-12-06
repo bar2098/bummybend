@@ -35,7 +35,10 @@ impl CodecStage {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
         let head = s(&["-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer"]);
         let raw = s(&["-f", "rawvideo", "-pix_fmt", pix, "-s", &format!("{w}x{h}"), "-r", "60", "-i", "-"]);
-        let enc_tail = s(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", "-g", &setting.to_string(),
+        // 4:2:0 said outright, like the phones' codec and nearly all H.264 video. Left to itself ffmpeg picks 4:4:4
+        // or 4:2:2 from the input, and one ffmpeg that ships in a package (FFmpeg 6.0, Apple silicon) then gives
+        // back a flat grey picture.
+        let enc_tail = s(&["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", "-g", &setting.to_string(),
                            "-x264-params", &format!("aud=1:scenecut=0:keyint={setting}:min-keyint={setting}"), "-f", "h264", "-"]);
         let dec_head = s(&["-flags2", "+showall", "-err_detect", "ignore_err", "-f", "h264", "-i", "-"]);
         let dec_tail = s(&["-vf", &format!("scale={w}:{h}"), "-f", "rawvideo", "-pix_fmt", pix, "-"]);
@@ -158,7 +161,8 @@ pub fn selftest() -> Result<String, String> {
     let off = frames.iter().map(|f| blocks(f).iter().zip(&clean).map(|(a, b)| (a - b).abs()).sum::<f32>() / clean.len() as f32)
         .fold(f32::MAX, f32::min);
     if off > 4.0 {
-        return Err(format!("the untouched stream came back as another picture (off by {off:.1} of 255)"));
+        let (lo, hi) = clean.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &b| (lo.min(b), hi.max(b)));
+        return Err(format!("the untouched stream came back as another picture (off by {off:.1} of 255; its blocks' brightness runs from {lo:.0} to {hi:.0})"));
     }
     let moshed = run("edited stream", 10, Knobs { drop: 1.0, rep: 1.0, rep_x: 1.0 / 6.0 })?;
     if moshed.chunks(4).all(|p| p[0] == moshed[0] && p[1] == moshed[1] && p[2] == moshed[2]) {

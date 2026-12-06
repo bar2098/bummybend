@@ -161,18 +161,25 @@ const FFT_TABLE_TO_TRIG: [(&str, &str); 3] = [
 /// BUMMY_FFT_TABLE=1 or 0 to pick how the FFT pass gets its rotations (see above) instead of by platform.
 pub fn bend_shader(half: bool) -> String {
     let edited = std::env::var("BUMMY_BEND_SHADER").ok().and_then(|p| std::fs::read_to_string(p).ok());
-    let mut body = edited.unwrap_or_else(|| BEND.to_string());
     let table = match std::env::var("BUMMY_FFT_TABLE").as_deref() {
         Ok("1") => true,
         Ok("0") => false,
         _ => cfg!(any(target_os = "android", target_os = "ios")),
     };
+    let body = bend_body(edited.as_deref().unwrap_or(BEND), table);
+    format!("{}{body}", if half { "enable f16;\nalias SF = f16;\n" } else { "alias SF = f32;\n" })
+}
+
+/// The shader text in the wanted FFT form. Line ends are made LF first: a checkout on Windows may have turned
+/// them into CR LF, and the pieces swapped here are written with LF.
+fn bend_body(source: &str, table: bool) -> String {
+    let mut body = source.replace("\r\n", "\n");
     if !table {
         for (from, to) in FFT_TABLE_TO_TRIG {
             body = body.replacen(from, to, 1);
         }
     }
-    format!("{}{body}", if half { "enable f16;\nalias SF = f16;\n" } else { "alias SF = f32;\n" })
+    body
 }
 
 #[cfg(test)]
@@ -182,16 +189,18 @@ mod tests {
     #[test]
     fn the_fft_shader_has_both_forms() {
         // each piece of table text is in the shader exactly once, so the swap cannot quietly stop applying
+        let table = bend_body(BEND, true);
         for (from, _) in FFT_TABLE_TO_TRIG {
-            assert_eq!(BEND.matches(from).count(), 1, "not exactly once in bend.wgsl: {from:?}");
+            assert_eq!(table.matches(from).count(), 1, "not exactly once in bend.wgsl: {from:?}");
         }
-        let mut trig = BEND.to_string();
-        for (from, to) in FFT_TABLE_TO_TRIG {
-            trig = trig.replacen(from, to, 1);
-        }
+        assert_eq!(table.matches("twc[j]").count(), 2);
+        let trig = bend_body(BEND, false);
         assert!(!trig.contains("twc[j]") && !trig.contains("tws[j]") && !trig.contains("twc[t] ="), "table reads left in the cos / sin form");
         assert_eq!(trig.matches("let wr = cos(ang); let wi = sin(ang);").count(), 2);
-        assert_eq!(BEND.matches("twc[j]").count(), 2);
+        // and it applies whatever line ends the checkout gave the file (git on Windows turns LF into CR LF)
+        let windows = table.replace('\n', "\r\n");
+        assert_eq!(bend_body(&windows, false), trig);
+        assert_eq!(bend_body(&windows, true), table);
     }
 
     #[test]

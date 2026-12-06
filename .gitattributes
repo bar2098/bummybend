@@ -1,0 +1,7 @@
+# The same bytes in every checkout: the shaders and data files are compiled into the app, and git on Windows
+# would otherwise turn their line ends into CR LF.
+* text=auto eol=lf
+*.bin binary
+*.png binary
+*.jpg binary
+*.icns binary
