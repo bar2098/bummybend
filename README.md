@@ -45,7 +45,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 |---|---|---|
 | Linux, Steam Deck | `bummybend-<version>-x86_64.AppImage` | Tested on a Steam Deck: USB3 capture card in at 1080p60, HDMI out, MIDI controller, 60 fps. The tests and the AppImage's self-test also pass on stock Ubuntu 22.04 (software Vulkan). |
 | macOS | `…-macos-arm64.zip` (Apple silicon), `…-macos-x64.zip` (Intel Macs only) | Apple silicon tested (M4). The Intel build passes the self-test under Rosetta; it has not run on an Intel Mac. Unsigned: the first time, right-click the app and choose **Open**. |
-| Windows | `…-windows-x64.zip` | Needs a graphics driver with Vulkan (any current NVIDIA, AMD or Intel driver); there is no DirectX path. Passes the self-test under Wine, with Wine's Vulkan and with the Windows Vulkan loader and Mesa's Windows driver. Not yet run on a real Windows machine. |
+| Windows | `…-windows-x64.zip` | Needs a graphics driver with Vulkan (any current NVIDIA, AMD or Intel driver); there is no DirectX path. GitHub Actions runs the tests and the packaged exe's self-test on a real Windows machine for every push (with a software Vulkan driver: those machines have no graphics card). Not yet tried on a PC with a graphics card. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded) with the phone's cameras and video files. iPhones cannot use USB capture cards (iOS only supports them on iPads); HDMI output is not confirmed on a device yet. Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 

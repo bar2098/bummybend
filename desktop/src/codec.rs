@@ -33,7 +33,10 @@ impl CodecStage {
         let pix = if yuv { "yuyv422" } else { "rgba" };
         let size = (w * h * if yuv { 2 } else { 4 }) as usize;
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
-        let head = s(&["-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer"]);
+        // Start at once: no looking through seconds of input first. (Not "-fflags nobuffer": that throws away what
+        // ffmpeg read while it looked, which is the stream's first keyframe. The decoder then paints motion onto
+        // grey until the next keyframe, and FFmpeg 6.0 loses the picture altogether.)
+        let head = s(&["-hide_banner", "-loglevel", "error", "-nostdin", "-probesize", "32", "-analyzeduration", "0"]);
         let raw = s(&["-f", "rawvideo", "-pix_fmt", pix, "-s", &format!("{w}x{h}"), "-r", "60", "-i", "-"]);
         // 4:2:0 said outright, like the phones' codec and nearly all H.264 video. Left to itself ffmpeg picks 4:4:4
         // or 4:2:2 from the input, and one ffmpeg that ships in a package (FFmpeg 6.0, Apple silicon) then gives
@@ -135,9 +138,10 @@ pub fn selftest() -> Result<String, String> {
         }
         sum.iter().map(|&s| s as f32 / (256.0 * 3.0)).collect()
     };
-    let run = |what: &str, gap: i64, knobs: Knobs| -> Result<Vec<u8>, String> {
+    // (the first picture that came back, the last one, seconds until the first)
+    let run = |what: &str, gap: i64, knobs: Knobs| -> Result<(Vec<u8>, Vec<u8>, f32), String> {
         let stage = CodecStage::start(w, h, false, gap, knobs).ok_or("ffmpeg did not start")?;
-        let (mut got, mut last, t) = (0, Vec::new(), Instant::now());
+        let (mut got, mut first, mut last, mut wait, t) = (0, Vec::new(), Vec::new(), 0.0, Instant::now());
         for k in 0.. {
             if got >= WANT {
                 break;
@@ -148,6 +152,9 @@ pub fn selftest() -> Result<String, String> {
             stage.push(frames[k % frames.len()].clone());
             std::thread::sleep(Duration::from_millis(16));
             if let Some(f) = stage.latest() {
+                if got == 0 {
+                    (first, wait) = (f.clone(), t.elapsed().as_secs_f32());
+                }
                 got += 1;
                 last = f;
             }
@@ -155,20 +162,28 @@ pub fn selftest() -> Result<String, String> {
         if last.len() != (w * h * 4) as usize {
             return Err(format!("{what}: a picture of {} bytes came back", last.len()));
         }
-        Ok(last)
+        Ok((first, last, wait))
     };
-    let clean = blocks(&run("untouched stream", 30, Knobs { drop: 0.0, rep: 0.0, rep_x: 0.0 })?);
-    let off = frames.iter().map(|f| blocks(f).iter().zip(&clean).map(|(a, b)| (a - b).abs()).sum::<f32>() / clean.len() as f32)
-        .fold(f32::MAX, f32::min);
-    if off > 4.0 {
-        let (lo, hi) = clean.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &b| (lo.min(b), hi.max(b)));
-        return Err(format!("the untouched stream came back as another picture (off by {off:.1} of 255; its blocks' brightness runs from {lo:.0} to {hi:.0})"));
+    // how far a picture is from the nearest picture that went in
+    let off = |picture: &[u8]| {
+        let got = blocks(picture);
+        frames.iter().map(|f| blocks(f).iter().zip(&got).map(|(a, b)| (a - b).abs()).sum::<f32>() / got.len() as f32).fold(f32::MAX, f32::min)
+    };
+    let (first, last, wait) = run("untouched stream", 30, Knobs { drop: 0.0, rep: 0.0, rep_x: 0.0 })?;
+    // the very first picture counts too: the stream's first keyframe must reach the decoder
+    for (which, picture) in [("first", &first), ("last", &last)] {
+        let d = off(picture);
+        if d > 4.0 {
+            let b = blocks(picture);
+            let (lo, hi) = b.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+            return Err(format!("the untouched stream's {which} picture came back as another picture (off by {d:.1} of 255; its blocks' brightness runs from {lo:.0} to {hi:.0})"));
+        }
     }
-    let moshed = run("edited stream", 10, Knobs { drop: 1.0, rep: 1.0, rep_x: 1.0 / 6.0 })?;
+    let (_, moshed, _) = run("edited stream", 10, Knobs { drop: 1.0, rep: 1.0, rep_x: 1.0 / 6.0 })?;
     if moshed.chunks(4).all(|p| p[0] == moshed[0] && p[1] == moshed[1] && p[2] == moshed[2]) {
         return Err("the edited stream decodes to a flat picture".into());
     }
-    Ok(format!("{WANT} pictures through ffmpeg untouched (off by {off:.1} of 255), {WANT} with keyframes dropped and motion frames repeated"))
+    Ok(format!("{WANT} pictures through ffmpeg untouched (the first after {wait:.1} s, off by {:.1} of 255), {WANT} with keyframes dropped and motion frames repeated", off(&last)))
 }
 
 struct Mangler {
