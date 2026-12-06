@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
+import android.media.midi.MidiDeviceStatus;
 import android.media.midi.MidiInputPort;
 import android.media.midi.MidiManager;
 import android.media.midi.MidiOutputPort;
@@ -39,6 +40,16 @@ final class Midi {
             if (o != null) closeQuietly(o);
             publish();
         }
+
+        @Override
+        public void onDeviceStatusChanged(MidiDeviceStatus status) {
+            // Android closes the port we listen on, for good and without a word, if this app is ever slow to
+            // read from it. Nobody listening to a controller we hold open means that happened: listen again.
+            MidiDeviceInfo info = status.getDeviceInfo();
+            Open o = open.get(info.getId());
+            if (o == null || info.getOutputPortCount() == 0 || status.getOutputPortOpenCount(0) > 0) return;
+            if (listen(o)) Native.info("status", "MIDI: " + o.name + " was reconnected");
+        }
     };
 
     Midi(Context ctx) {
@@ -70,21 +81,34 @@ final class Midi {
             if (name == null || name.isEmpty()) name = p.getString(MidiDeviceInfo.PROPERTY_NAME);
             o.name = name == null || name.isEmpty() ? "MIDI " + info.getId() : name;
             o.device = device;
-            o.from = device.openOutputPort(0);
-            if (o.from == null) {
+            if (!listen(o)) {
                 closeQuietly(o);
                 return;
             }
-            o.from.connect(new MidiReceiver() {
-                @Override
-                public void onSend(byte[] msg, int offset, int count, long timestamp) {
-                    Native.midi(o.name, msg, offset, count);
-                }
-            });
             if (info.getInputPortCount() > 0) o.to = device.openInputPort(0);
             open.put(info.getId(), o);
             publish();
         }, handler);
+    }
+
+    /** Open (or open again) the port the controller's messages come out of. */
+    private boolean listen(final Open o) {
+        if (o.from != null) {
+            try {
+                o.from.close();
+            } catch (IOException e) {
+                // already closed by the system
+            }
+        }
+        o.from = o.device.openOutputPort(0);
+        if (o.from == null) return false;
+        o.from.connect(new MidiReceiver() {
+            @Override
+            public void onSend(byte[] msg, int offset, int count, long timestamp) {
+                Native.midi(o.name, msg, offset, count); // only queues the bytes: this thread must never wait
+            }
+        });
+        return true;
     }
 
     private void publish() {
@@ -106,12 +130,12 @@ final class Midi {
     }
 
     private static void closeQuietly(Open o) {
-        try {
-            if (o.from != null) o.from.close();
-            if (o.to != null) o.to.close();
-            if (o.device != null) o.device.close();
-        } catch (IOException e) {
-            // already gone
+        for (java.io.Closeable c : new java.io.Closeable[] {o.from, o.to, o.device}) {
+            try {
+                if (c != null) c.close();
+            } catch (IOException e) {
+                // already gone; the others still get closed
+            }
         }
     }
 }

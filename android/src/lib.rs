@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use bummycore::app::App;
 use bummycore::convert::{self, Plane, Target};
-use bummycore::midi::Parser;
+use bummycore::midi::Inbox;
 use bummycore::ui::{Action, Source};
 use bummycore::wgpu;
 use jni::objects::{JByteArray, JByteBuffer, JClass, JObject, JString};
@@ -35,8 +35,6 @@ struct State {
     scale: f32,
     finger: Option<i64>,
     to_java: VecDeque<String>,
-    parsers: HashMap<String, Parser>,
-    heard: Vec<String>,
     last_frame: Instant,
     frames: u64,
 }
@@ -46,6 +44,8 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// holds it while it draws, which includes waiting for the screen's refresh.
 static FRAME: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static FRAMES_IN: AtomicU32 = AtomicU32::new(0);
+/// Controller bytes, waiting for the renderer in the same way: the MIDI thread must never wait on `STATE` either.
+static MIDI_IN: Inbox = Inbox::new();
 
 fn deliver(frame: Vec<u8>) {
     FRAMES_IN.fetch_add(1, Ordering::Relaxed);
@@ -136,7 +136,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_surface<'l>(mut env: JNIEnv
         log::info!("bummybend on {} ({:?}), f16={}", info.name, info.backend, app.engine.half);
         app.model.stats.gpu = info.name;
         *guard = Some(State { instance, adapter, device, queue, app, main: Some(Screen { surface: surf, config, _window: window }), out: None,
-                              scale, finger: None, to_java: VecDeque::new(), parsers: HashMap::new(), heard: Vec::new(), last_frame: Instant::now(), frames: 0 });
+                              scale, finger: None, to_java: VecDeque::new(), last_frame: Instant::now(), frames: 0 });
         return;
     }
     let s = guard.as_mut().unwrap();
@@ -189,6 +189,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
         FMT_W.store(w, Ordering::Relaxed);
         FMT_H.store(h, Ordering::Relaxed);
         FMT_YUV.store(yuv as u32, Ordering::Relaxed);
+        s.app.model.midi.drain(&MIDI_IN);
         let arrived = FRAMES_IN.swap(0, Ordering::Relaxed);
         if let Some(f) = FRAME.lock().unwrap_or_else(|e| e.into_inner()).take() {
             s.app.push_frame(f);
@@ -342,17 +343,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_midi<'l>(mut env: JNIEnv<'l
     let port = string(&mut env, &port);
     let bytes = env.convert_byte_array(&data).unwrap_or_default();
     let (a, b) = ((offset.max(0) as usize).min(bytes.len()), ((offset + count).max(0) as usize).min(bytes.len()));
-    with(|s| {
-        let mut msgs = Vec::new();
-        s.parsers.entry(port.clone()).or_default().feed(&bytes[a..b], |m| msgs.push(m));
-        if !msgs.is_empty() && !s.heard.contains(&port) {
-            log::info!("midi: first message from {port}: {:02x?} ({} bindings loaded)", msgs[0], s.app.model.midi.bindings.len());
-            s.heard.push(port.clone());
-        }
-        for m in msgs {
-            s.app.midi(&port, m);
-        }
-    });
+    MIDI_IN.push(&port, &bytes[a..b]);
 }
 
 /// Lists and labels from the Java side. kind: "sources" (lines of "label\ttarget"), "midi" (lines of names),

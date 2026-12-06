@@ -193,7 +193,10 @@ impl Engine {
                 layout: Some(&pl),
                 module: &module,
                 entry_point: Some(name),
-                compilation_options: Default::default(),
+                // No zeroing of the passes' scratch memory (`var<workgroup>`: the FFT and SORT passes) before
+                // they run: one thread would clear some 14 KB per block while the rest wait. Those passes
+                // write every entry before they read it.
+                compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() },
                 cache: None,
             }));
         }

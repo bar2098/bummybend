@@ -20,7 +20,8 @@ VERSION="${VERSION:-$(git -C "$ROOT" describe --tags --always 2>/dev/null || ech
 CODE="${VERSION_CODE:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 # iOS wants numbers for the version it shows: the tag's (v1.2.3 -> 1.2.3), or the project's own between tags
 SHORT="$(sed -nE 's/^v?([0-9]+\.[0-9]+(\.[0-9]+)?)$/\1/p' <<<"$VERSION")"
-OUT="$ROOT/build/ios"
+# ".noindex": Spotlight leaves the folder alone, so the iOS app bundles in it are not listed among the Mac's apps
+OUT="$ROOT/build/ios.noindex"
 APP="$OUT/derived/Build/Products/Release-iphoneos/bummybend.app"
 mkdir -p "$OUT" "$ROOT/dist"
 
@@ -39,6 +40,7 @@ if [ "$MODE" = ipa ]; then
   IPA="$ROOT/dist/bummybend-$VERSION-ios-unsigned.ipa"
   rm -rf "$OUT/Payload" "$IPA" && mkdir "$OUT/Payload" && cp -R "$APP" "$OUT/Payload/"
   (cd "$OUT" && zip -q -r -y "$IPA" Payload)
+  rm -rf "$OUT/Payload"
   echo "built $IPA ($(du -h "$IPA" | cut -f1))"
   exit 0
 fi

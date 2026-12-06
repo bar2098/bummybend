@@ -481,25 +481,34 @@ var<workgroup> gr: array<f32, 512>;
 var<workgroup> gim: array<f32, 512>;
 var<workgroup> mg: array<f32, 512>;
 var<workgroup> phs: array<f32, 512>;
-
-fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
+// cos and sin of TAU * j / 512 for j = 0..255, worked out once per block (each thread fills its own entry).
+// Every butterfly of both transforms reads its rotation here, and both windows come from the same cosine,
+// instead of calling cos and sin again: that was most of this pass's time on phone GPUs.
+var<workgroup> twc: array<f32, 256>;
+var<workgroup> tws: array<f32, 256>;
 
 @compute @workgroup_size(256) fn spec_block(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_id) lid: vec3u) {
   let b = wid.x; let t = lid.x; let s0 = b * 256u;
   let voc = A(VOCODE).x > 0.0;
+  let c0 = cos(TAU * f32(t) / 512.0);
+  twc[t] = c0; tws[t] = sin(TAU * f32(t) / 512.0);
+  // the sqrt-Hann window, sqrt(0.5 - 0.5 cos(TAU n / 512)), at n = t and at n = t + 256 (where the cosine
+  // has the opposite sign)
+  var wn = array<f32, 2>(sqrt(0.5 - 0.5 * c0), sqrt(0.5 + 0.5 * c0));
   for (var q = 0u; q < 2u; q++) {
     let n = t + q * 256u;
     let idx = (s0 + n) % P.N;
     let r = reverseBits(n) >> 23u;
-    fr[r] = f32(src[idx]) * win(n); fim[r] = 0.0;
-    if (voc) { gr[r] = f32(src2[idx]) * win(n); gim[r] = 0.0; }
+    fr[r] = f32(src[idx]) * wn[q]; fim[r] = 0.0;
+    if (voc) { gr[r] = f32(src2[idx]) * wn[q]; gim[r] = 0.0; }
   }
   workgroupBarrier();
   for (var s = 1u; s <= 9u; s++) {
     let m = 1u << s; let half = m >> 1u;
     let i1 = (t / half) * m + t % half; let i2 = i1 + half;
-    let ang = -TAU * f32(t % half) / f32(m);
-    let wr = cos(ang); let wi = sin(ang);
+    // the rotation by -TAU (t % half) / m, read from the table: (t % half) / m = j / 512
+    let j = (t % half) << (9u - s);
+    let wr = twc[j]; let wi = -tws[j];
     let xr = fr[i2] * wr - fim[i2] * wi; let xi = fr[i2] * wi + fim[i2] * wr;
     fr[i2] = fr[i1] - xr; fim[i2] = fim[i1] - xi; fr[i1] += xr; fim[i1] += xi;
     if (voc) {
@@ -508,17 +517,19 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
     }
     workgroupBarrier();
   }
-  // bins 0..256 carry everything (the signal is real)
+  // Bins 0..256 carry everything (the signal is real), so only they are worked on from here to the rebuild:
+  // this thread's bin t, and bin 256 as well on thread 0.
+  let nq = select(1u, 2u, t == 0u);
   // 1) the 2nd source's magnitudes, smoothed across bins
   let va = A(VOCODE);
   if (voc) {
-    for (var q = 0u; q < 2u; q++) { let k = t + q * 256u; mg[k] = length(vec2f(gr[k], gim[k])); }
+    for (var q = 0u; q < nq; q++) { let k = t + q * 256u; mg[k] = length(vec2f(gr[k], gim[k])); }
   }
   workgroupBarrier();
   var m2 = array<f32, 2>(0.0, 0.0);
   if (voc) {
     let w = i32(round(va.y * 8.0));
-    for (var q = 0u; q < 2u; q++) {
+    for (var q = 0u; q < nq; q++) {
       let k = i32(t + q * 256u); var acc = 0.0; var n = 0.0;
       for (var d = -w; d <= w; d++) { let kk = k + d; if (kk >= 0 && kk <= 256) { acc += mg[kk]; n += 1.0; } }
       m2[q] = acc / max(n, 1.0);
@@ -526,7 +537,7 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
   }
   workgroupBarrier();
   // 2) this block's magnitude and phase, with VOCODE
-  for (var q = 0u; q < 2u; q++) {
+  for (var q = 0u; q < nq; q++) {
     let k = t + q * 256u;
     var mag = length(vec2f(fr[k], fim[k]));
     if (voc) { mag = mix(mag, m2[q], va.x); }
@@ -535,10 +546,11 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
   workgroupBarrier();
   // 3) BLUR SPECTRUM
   let bl = A(FBLUR);
-  var mb = array<f32, 2>(mg[t], mg[t + 256u]);
+  var mb = array<f32, 2>(mg[t], 0.0);
+  if (t == 0u) { mb[1] = mg[256u]; }
   if (bl.x > 0.0) {
     let w = i32(bl.y);
-    for (var q = 0u; q < 2u; q++) {
+    for (var q = 0u; q < nq; q++) {
       let k = i32(t + q * 256u); var acc = 0.0; var n = 0.0;
       for (var d = -w; d <= w; d++) { let kk = k + d; if (kk >= 0 && kk <= 256) { acc += mg[kk]; n += 1.0; } }
       mb[q] = mix(mg[k], acc / max(n, 1.0), bl.x);
@@ -547,7 +559,7 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
   workgroupBarrier();
   // 4) FREEZE SPECTRUM: blend toward the remembered spectrum, and remember the result
   let fz = A(FFREEZE);
-  for (var q = 0u; q < 2u; q++) {
+  for (var q = 0u; q < nq; q++) {
     let k = t + q * 256u;
     let mi = (b * 512u + k) * 2u;
     var mag = mb[q]; var p = phs[k];
@@ -583,15 +595,15 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
   for (var s = 1u; s <= 9u; s++) {
     let m = 1u << s; let half = m >> 1u;
     let i1 = (t / half) * m + t % half; let i2 = i1 + half;
-    let ang = TAU * f32(t % half) / f32(m);
-    let wr = cos(ang); let wi = sin(ang);
+    let j = (t % half) << (9u - s);
+    let wr = twc[j]; let wi = tws[j];
     let xr = gr[i2] * wr - gim[i2] * wi; let xi = gr[i2] * wi + gim[i2] * wr;
     gr[i2] = gr[i1] - xr; gim[i2] = gim[i1] - xi; gr[i1] += xr; gim[i1] += xi;
     workgroupBarrier();
   }
   for (var q = 0u; q < 2u; q++) {
     let n = t + q * 256u;
-    fftT[b * 512u + n] = gr[n] / 512.0 * win(n);
+    fftT[b * 512u + n] = gr[n] / 512.0 * wn[q];
   }
 }
 

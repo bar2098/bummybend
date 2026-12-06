@@ -52,11 +52,56 @@ pub struct Midi {
     pending_learn: Option<(Instant, String)>,
     /// knob moves just applied (when, knob, value before): taken back if they turn out to be a dump's first messages
     undo: Vec<(Instant, String, f64)>,
+    /// each controller's place in its byte stream (see `drain`)
+    parsers: HashMap<String, Parser>,
+    heard: HashSet<String>,
+}
+
+/// Controller bytes on their way to the app. The system's MIDI thread only appends here, which never waits for
+/// the renderer (Android closes a MIDI port for good when its reader falls behind); the renderer takes
+/// everything once a frame with `Midi::drain`.
+pub struct Inbox {
+    waiting: std::sync::Mutex<Vec<(String, Vec<u8>, Instant)>>,
+}
+
+impl Inbox {
+    /// More than this many unread pieces means the renderer has stopped: the oldest are dropped.
+    const MOST: usize = 4096;
+    pub const fn new() -> Self {
+        Inbox { waiting: std::sync::Mutex::new(Vec::new()) }
+    }
+    pub fn push(&self, port: &str, bytes: &[u8]) {
+        let mut q = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() >= Self::MOST {
+            q.remove(0);
+        }
+        q.push((port.to_string(), bytes.to_vec(), Instant::now()));
+    }
+    fn take(&self) -> Vec<(String, Vec<u8>, Instant)> {
+        std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+impl Default for Inbox {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Midi {
     pub fn push(&mut self, port: &str, msg: [u8; 3]) {
         self.queue.push((port.to_string(), msg, Instant::now()));
+    }
+    /// Queue what the inbox holds: raw bytes become messages, each with the moment its bytes arrived.
+    pub fn drain(&mut self, inbox: &Inbox) {
+        for (port, bytes, at) in inbox.take() {
+            let mut msgs = Vec::new();
+            self.parsers.entry(port.clone()).or_default().feed(&bytes, |m| msgs.push(m));
+            if !msgs.is_empty() && self.heard.insert(port.clone()) {
+                log::info!("midi: first message from {port}: {:02x?} ({} bindings loaded)", msgs[0], self.bindings.len());
+            }
+            self.queue.extend(msgs.into_iter().map(|m| (port.clone(), m, at)));
+        }
     }
     pub fn learn(&mut self, target: &str) {
         self.learning = Some(target.to_string());
@@ -398,6 +443,37 @@ mod tests {
         m.push("x", cc(19, 64));
         m.process(&mut p);
         assert!((p.g("phaser") - 64.0 / 127.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn inbox_hands_bytes_over_without_the_app() {
+        static INBOX: Inbox = Inbox::new();
+        let (mut m, mut p) = (Midi::default(), Patch::default());
+        m.bind("cc:1:16", "P:phaser");
+        m.bind("note:1:1", "B:drift");
+        // the MIDI thread's side: pieces of byte streams from two controllers, one of them using running status
+        // and cut in the middle of a message
+        let before = p.drift;
+        INBOX.push("a", &[0xB0, 16, 127, 16]);
+        INBOX.push("b", &[0x90, 1, 127]);
+        INBOX.push("a", &[64, 0xF8]);
+        assert!(m.queue.is_empty(), "nothing reaches the app until it asks");
+        // the renderer's side, once a frame
+        std::thread::sleep(Duration::from_millis(200)); // (a lone knob is held back a moment in case it starts a dump)
+        m.drain(&INBOX);
+        assert_eq!(m.queue.iter().map(|q| (q.0.as_str(), q.1)).collect::<Vec<_>>(),
+                   vec![("a", [0xB0, 16, 127]), ("b", [0x90, 1, 127]), ("a", [0xB0, 16, 64])]);
+        assert!(m.queue.windows(2).all(|w| w[0].2 <= w[1].2), "messages keep the time their bytes arrived");
+        m.process(&mut p);
+        assert!((p.g("phaser") - 64.0 / 127.0).abs() < 0.01);
+        assert_eq!(p.drift, !before);
+        m.drain(&INBOX);
+        assert!(m.queue.is_empty(), "taken once");
+        // a renderer that has stopped does not let the inbox grow without end
+        for k in 0..Inbox::MOST + 50 {
+            INBOX.push("a", &[0xB0, 16, (k % 128) as u8]);
+        }
+        assert_eq!(INBOX.take().len(), Inbox::MOST);
     }
 
     #[test]
