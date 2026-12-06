@@ -111,9 +111,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             output.start();
             usb.start();
             sendSources();
-            if (getIntent().getBooleanExtra("selftest", false)) {
-                new Thread(() -> Native.info("status", Native.selftest())).start();
-            }
+            applyExtras(getIntent());
             // a USB capture card if one is plugged in; else what was open last time; else a camera
             String saved = Native.savedTarget();
             List<String[]> cards = usb.list(), cams = capture.list();
@@ -121,6 +119,32 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             else if (saved != null && !saved.isEmpty() && !saved.startsWith("usb:")) openSource(saved);
             else if (!cams.isEmpty()) openSource(cams.get(0)[1]);
         }
+    }
+
+    /**
+     * Launch options, for automated tests and for setting a device up over adb:
+     *   --es patch '{"phaser":1.0,"res":"1280x720"}'   knobs and settings to apply
+     *   --es bindings64 BASE64                          a MIDI bindings file (base64 of its text)
+     *   --ez selftest true                              run the self-test and log its result
+     */
+    private void applyExtras(Intent intent) {
+        String patch = intent.getStringExtra("patch");
+        if (patch != null) Native.info("patch", patch);
+        String bindings = intent.getStringExtra("bindings64");
+        if (bindings != null) {
+            try {
+                Native.info("bindings", new String(android.util.Base64.decode(bindings, android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException e) {
+                Native.info("status", "bindings64 is not valid base64");
+            }
+        }
+        if (intent.getBooleanExtra("selftest", false)) new Thread(() -> Native.info("status", Native.selftest())).start();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (started) applyExtras(intent);
     }
 
     @Override
@@ -207,6 +231,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 break;
             case "rescan":
                 sendSources();
+                break;
+            case "restart":
+                // live sources pick their mode from the bend resolution; a playing video just keeps playing
+                if (target.startsWith("usb:") || target.startsWith("cam:")) openSource(target);
                 break;
             case "import": {
                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);

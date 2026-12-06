@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB video devices (capture cards, webcams): Android offers to open bummybend when one is plugged in, and
+     remembers the permission if the user ticks "always". -->
+<resources>
+    <usb-device class="14" />
+    <usb-device class="239" subclass="2" protocol="1" />
+</resources>

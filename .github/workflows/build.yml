@@ -1,0 +1,154 @@
+# Tests on Linux, macOS and Windows, then a packaged build for every platform, each self-tested before upload:
+#
+#   Linux    bummybend-<version>-x86_64.AppImage
+#   macOS    bummybend-<version>-macos-arm64.zip / -macos-x64.zip   (bummybend.app)
+#   Windows  bummybend-<version>-windows-x64.zip                    (bummybend.exe)
+#   Android  bummybend-<version>-android-arm64.apk
+#   iOS      bummybend-<version>-ios.ipa                            (unsigned: for sideloading)
+#
+# Every push and pull request runs it; the packages are kept as run artifacts. Pushing a tag like v1.0.0 also
+# publishes them as a GitHub Release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read # only the release job below can write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Software Vulkan (CI machines have no GPU)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - name: Tests (unit, UI layout at phone / tablet / desktop sizes, every reference patch on the GPU)
+        run: cargo test --locked -- --nocapture
+
+  linux:
+    needs: test
+    runs-on: ubuntu-22.04 # an older glibc: the AppImage runs on more systems
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: cargo build --locked --release -p desktop
+      - name: AppImage
+        run: BUNDLE_FFMPEG=1 VERSION="$(git describe --tags --always)" desktop/package/appimage.sh
+      - name: Self-test the AppImage
+        run: APPIMAGE_EXTRACT_AND_RUN=1 dist/*.AppImage --selftest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  macos:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --locked --release -p desktop --target ${{ matrix.target }}
+      - name: bummybend.app
+        run: BUNDLE_FFMPEG=1 TARGET=${{ matrix.target }} VERSION="$(git describe --tags --always)" desktop/package/macos.sh
+      - name: Self-test the app
+        if: matrix.target == 'aarch64-apple-darwin' # the runner is Apple silicon
+        run: dist/bummybend.app/Contents/MacOS/bummybend --selftest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: cargo build --locked --release -p desktop
+      - name: Package
+        shell: bash
+        run: |
+          VERSION="$(git describe --tags --always)"
+          mkdir -p dist/bummybend
+          cp target/release/bummybend.exe dist/bummybend/
+          desktop/package/ffmpeg.sh win32-x64 dist/bummybend/ffmpeg.exe
+          (cd dist && 7z a -tzip "bummybend-$VERSION-windows-x64.zip" bummybend > /dev/null)
+      - name: Self-test the exe
+        shell: bash
+        run: dist/bummybend/bummybend.exe --selftest > selftest.txt; code=$?; cat selftest.txt; exit $code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  android:
+    needs: test
+    runs-on: ubuntu-22.04 # ships the Android SDK, an NDK and a JDK
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: rustup target add aarch64-linux-android
+      - name: APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+          # optional release signing: without these secrets the APK gets a throwaway debug signature
+          BUMMY_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          BUMMY_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          if [ -n "$BUMMY_KEYSTORE_B64" ]; then
+            echo "$BUMMY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export BUMMY_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          fi
+          VERSION="$(git describe --tags --always)" android/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.AppImage
+            dist/*.zip
+            dist/*.apk
+            dist/*.ipa

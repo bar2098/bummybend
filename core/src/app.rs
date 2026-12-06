@@ -2,7 +2,7 @@
 //! A shell (desktop window, Android activity, iOS view) owns the screens and the inputs, and calls in here.
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -55,16 +55,22 @@ pub struct App {
     /// sound level 0..1 for AUDIO MOVES KNOBS (None = no sound input)
     pub loudness: Option<f32>,
     // ---- overload protection: never queue more GPU work than the GPU has finished
-    gpu_busy: Arc<AtomicBool>,
+    gpu_in_flight: Arc<AtomicU32>,
     gpu_last_ms: Arc<AtomicU32>,
+    gpu_last_done: Arc<Mutex<Instant>>,
     overloaded_since: Option<Instant>,
     gpu_error: Arc<Mutex<Option<String>>>,
+    /// wakes the thread that waits on the GPU, so a finished frame is noticed (and timed) the moment it is done
+    gpu_watch: std::sync::mpsc::Sender<()>,
 }
 
 /// A frame slower than this for `OVERLOAD_SECONDS` on a phone or tablet lowers the bend resolution one step:
 /// a GPU kept this far behind starves the system's own drawing, and some phone drivers do not survive it.
 const OVERLOAD_MS: f32 = 70.0;
 const OVERLOAD_SECONDS: f32 = 2.0;
+/// Bent frames the GPU may be working on at once. One would be enough to stop work piling up, but some
+/// graphics systems report "finished" several milliseconds late, and waiting on that report would cost frames.
+const MAX_IN_FLIGHT: u32 = 2;
 
 impl App {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, ui_format: wgpu::TextureFormat, data_dir: PathBuf) -> Self {
@@ -105,6 +111,15 @@ impl App {
             log::error!("GPU error: {e}");
             *ge.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.to_string());
         }));
+        let (gpu_watch, submitted) = std::sync::mpsc::channel::<()>();
+        let watch_device = device.clone();
+        std::thread::Builder::new().name("bummybend-gpu".into()).spawn(move || {
+            // finished-work callbacks only run inside poll(): wait here, off the render thread
+            while submitted.recv().is_ok() {
+                while submitted.try_recv().is_ok() {}
+                let _ = watch_device.poll(wgpu::PollType::wait_indefinitely());
+            }
+        }).expect("gpu watcher thread");
         let mut engine = Engine::new(device, queue);
         let (w, h) = model.patch.size();
         engine.configure(w, h);
@@ -113,8 +128,8 @@ impl App {
             model, engine, ctx, renderer, frame: 0, data_dir, preview_version: 0, events: Vec::new(), start: now,
             new_frame: None, new_frame2: None, saved_json: String::new(), last_save: now, fps_t: now, fps_n: 0, in_n: 0,
             last_draw: None, sec_late: 0, sec_worst: 0.0, wanted_out_screen, wanted_ui_screen, target_fps: 60.0, loudness: None,
-            gpu_busy: Arc::new(AtomicBool::new(false)), gpu_last_ms: Arc::new(AtomicU32::new(0)),
-            overloaded_since: None, gpu_error,
+            gpu_in_flight: Arc::new(AtomicU32::new(0)), gpu_last_ms: Arc::new(AtomicU32::new(0)), gpu_last_done: Arc::new(Mutex::new(now)),
+            overloaded_since: None, gpu_error, gpu_watch,
         };
         app.kill(); // every effect starts at 0; faders latched until brought up from zero
         app.model.scenes = app.scene_list();
@@ -326,6 +341,9 @@ impl App {
     /// display's refresh, which would hide it).
     pub fn bend(&mut self, out_w: u32, out_h: u32) {
         let now = Instant::now();
+        if self.last_draw.is_none() {
+            self.fps_t = now; // the first second of statistics starts with the first frame, not with app start-up
+        }
         if let Some(last) = self.last_draw {
             let dt = (now - last).as_secs_f32() * 1000.0;
             self.sec_worst = self.sec_worst.max(dt);
@@ -352,13 +370,9 @@ impl App {
             let s = &mut self.model.stats;
             s.gpu_ms = if s.gpu_ms == 0.0 { ms } else { s.gpu_ms + (ms - s.gpu_ms) * 0.2 };
         }
-        if self.gpu_busy.load(Ordering::Relaxed) {
-            // Nearly done? Give it a few milliseconds rather than lose the whole frame slot.
-            let _ = self.engine.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_millis(4)) });
-        }
-        if self.gpu_busy.load(Ordering::Relaxed) {
-            // The GPU has not finished the last bent frame: do not pile another one on top. The output keeps
-            // its last picture and the controls stay responsive; the frame rate shows the real pace.
+        if self.gpu_in_flight.load(Ordering::Relaxed) >= MAX_IN_FLIGHT {
+            // The GPU is still behind on earlier frames: do not pile another one on top. The output keeps its
+            // last picture and the controls stay responsive; the frame rate shows the real pace.
             return;
         }
         if self.model.single_window && self.model.stats.gpu_ms > OVERLOAD_MS {
@@ -417,13 +431,19 @@ impl App {
         self.engine.composite(&mut enc, ow, oh, &patch);
         self.model.aspect = ow as f32 / oh as f32;
         // submit, and hold back the next bent frame until the GPU reports this one done
-        self.gpu_busy.store(true, Ordering::Relaxed);
-        let (busy, last, t0) = (self.gpu_busy.clone(), self.gpu_last_ms.clone(), Instant::now());
+        let queued_behind = self.gpu_in_flight.fetch_add(1, Ordering::Relaxed);
+        let (in_flight, last, last_done, t0) = (self.gpu_in_flight.clone(), self.gpu_last_ms.clone(), self.gpu_last_done.clone(), Instant::now());
         self.engine.queue.submit([enc.finish()]);
         self.engine.queue.on_submitted_work_done(move || {
-            last.store((t0.elapsed().as_secs_f32() * 1000.0).max(0.01).to_bits(), Ordering::Relaxed);
-            busy.store(false, Ordering::Relaxed);
+            // a frame that started on an idle GPU took (now - submit); one queued behind another took the
+            // time since that one finished
+            let mut done = last_done.lock().unwrap_or_else(|p| p.into_inner());
+            let took = if queued_behind == 0 { t0.elapsed() } else { done.elapsed() };
+            *done = Instant::now();
+            last.store((took.as_secs_f32() * 1000.0).max(0.01).to_bits(), Ordering::Relaxed);
+            in_flight.fetch_sub(1, Ordering::Relaxed);
         });
+        let _ = self.gpu_watch.send(());
 
         self.fps_n += 1;
         let dt = self.fps_t.elapsed().as_secs_f32();

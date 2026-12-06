@@ -221,11 +221,19 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
                 Action::OpenSource { target, .. } => s.to_java.push_back(format!("open\t{target}")),
                 Action::PickVideo { .. } => s.to_java.push_back("pick".into()),
                 Action::Rescan => s.to_java.push_back("rescan".into()),
+                // the bend resolution changed: the source is reopened so it delivers that size
+                Action::Restart => s.to_java.push_back("restart".into()),
                 Action::Snapshot => s.app.model.status = "Snapshots are not on Android yet.".into(),
                 Action::ExportBindings => s.to_java.push_back("export".into()),
                 Action::ImportBindings => s.to_java.push_back("import".into()),
                 _ => {}
             }
+        }
+        if s.frames % 300 == 0 {
+            let st = &s.app.model.stats;
+            let on: Vec<String> = s.app.model.active().iter().map(|e| e.id.clone()).collect();
+            log::info!("[stats] out {:.1} fps  in {:.1} fps  gpu {:.1} ms  late {}  res {}  on: {}  | {}", st.out_fps, st.in_fps, st.gpu_ms, st.late,
+                       s.app.model.patch.res, if on.is_empty() { "-".into() } else { on.join(",") }, s.app.model.status.chars().take(80).collect::<String>());
         }
         for m in s.app.model.midi.take_out() {
             s.to_java.push_back(format!("midi\t{}\t{}\t{}", m[0], m[1], m[2]));
@@ -233,7 +241,7 @@ pub extern "system" fn Java_org_bummybend_app_Native_render<'l>(_env: JNIEnv<'l>
     });
 }
 
-/// The next thing the Java side must do ("open\t<target>", "pick", "rescan", "import", "export",
+/// The next thing the Java side must do ("open\t<target>", "pick", "rescan", "restart", "import", "export",
 /// "midi\t<3 bytes>"), or null.
 #[no_mangle]
 pub extern "system" fn Java_org_bummybend_app_Native_poll<'l>(env: JNIEnv<'l>, _c: JClass<'l>) -> jstring {
@@ -368,11 +376,24 @@ pub extern "system" fn Java_org_bummybend_app_Native_info<'l>(mut env: JNIEnv<'l
                 }
             }
             "target" => m.target = value,
+            // a patch to start with ({"phaser": 1.0, "res": "1920x1080"}): automated tests launch the app with one
+            "patch" => match serde_json::from_str::<serde_json::Value>(&value) {
+                Ok(v) => {
+                    let res = m.patch.res.clone();
+                    m.patch.apply(&v);
+                    if m.patch.res != res {
+                        m.actions.push(Action::Restart);
+                    }
+                    log::info!("patch applied: {value}");
+                }
+                Err(e) => log::warn!("patch ignored: {e}"),
+            },
             // a bindings file the user picked: its text
             "bindings" => match serde_json::from_str::<serde_json::Value>(&value) {
                 Ok(v) if v.get("bindings").is_some() || v.as_object().is_some_and(|o| o.keys().any(|k| k.matches(':').count() == 2)) => {
                     m.midi.from_json(&v);
                     m.status = format!("imported {} bindings", m.midi.bindings.len());
+                    log::info!("midi: imported {} bindings", m.midi.bindings.len());
                 }
                 _ => m.status = "that file is not a bummybend bindings file".into(),
             },

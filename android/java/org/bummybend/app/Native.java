@@ -18,7 +18,7 @@ final class Native {
     /** One frame. Call on the render thread only. */
     static native void render();
 
-    /** The next thing to do: "open\t<target>", "pick", "rescan", "import", "export", "midi\t<b0>\t<b1>\t<b2>";
+    /** The next thing to do: "open\t<target>", "pick", "rescan", "restart", "import", "export", "midi\t<b0>\t<b1>\t<b2>";
      *  null when there is none. */
     static native String poll();
 

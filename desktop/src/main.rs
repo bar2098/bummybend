@@ -1,7 +1,11 @@
 //! bummybend on desktop (Linux / Steam Deck, macOS, Windows): two windows, OUTPUT and CONTROLS.
+// Windows release builds are a windowed app: no console window behind the two real ones. (Command-line flags
+// still work when the output is redirected, which is how CI runs --selftest.)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod audio;
 mod codec;
 mod midi_io;
+mod shots;
 mod source;
 
 use std::path::PathBuf;
@@ -648,6 +652,29 @@ static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let opt = |name: &str| argv.iter().position(|a| a == name).and_then(|i| argv.get(i + 1)).cloned();
+    if let Some(out) = opt("--still").or(opt("--ui-shot")) {
+        // pictures for the docs, from the real engine and UI (see shots.rs)
+        let Some(src) = opt("--source") else {
+            println!("--still / --ui-shot need --source VIDEO");
+            std::process::exit(1);
+        };
+        let at = opt("--at").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let patch = opt("--patch");
+        let done = if argv.iter().any(|a| a == "--still") {
+            shots::still(&out, &src, at, &opt("--res").unwrap_or("1920x1080".into()), patch.as_deref())
+        } else {
+            shots::ui(&out, &src, at, &opt("--size").unwrap_or("1280x760".into()), opt("--scale").and_then(|v| v.parse().ok()).unwrap_or(2.0),
+                      opt("--tab").as_deref(), patch.as_deref(), argv.iter().any(|a| a == "--phone"))
+        };
+        match done {
+            Ok(()) => println!("wrote {out}"),
+            Err(e) => {
+                println!("failed: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(res) = opt("--bench") {
         // development: GPU milliseconds per frame of every effect alone, at WxH
         let (w, h) = res.split_once('x').map(|(w, h)| (w.parse().unwrap_or(1920), h.parse().unwrap_or(1080))).unwrap_or((1920, 1080));
