@@ -1,8 +1,0 @@
-wgpu
-glfw
-numpy
-imgui-bundle
-rendercanvas
-mido
-python-rtmidi
-sounddevice; sys_platform != "linux"
