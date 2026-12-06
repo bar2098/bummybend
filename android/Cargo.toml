@@ -2,6 +2,7 @@
 name = "bummybend-android"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "bummybend for Android: the shared core behind a thin Java activity (camera, USB capture, MIDI, HDMI out)"
 publish = false
 

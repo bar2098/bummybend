@@ -2,6 +2,7 @@
 name = "desktop"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "bummybend for Linux, macOS and Windows: windows, capture, MIDI, sound, packaging"
 publish = false
 

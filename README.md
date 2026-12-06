@@ -191,6 +191,10 @@ builds every package, self-tests the desktop ones, and publishes a release for e
 [docs/steam-deck.md](docs/steam-deck.md): the capture card's USB power setting, and an optional helper that
 holds the GPU at full clock while bummybend runs.
 
+## Licence
+
+[MIT](LICENSE). The packaged apps also carry software under its own licences: see Credits.
+
 ## Credits
 
 Stills and screenshots: *Stunning 4K Drone Footage of Mountain Landscape* by

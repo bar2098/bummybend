@@ -2,6 +2,7 @@
 name = "bummycore"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "bummybend's shared core: the GPU engine, the controls, MIDI, scenes and the compressed-video effects"
 
 [lib]

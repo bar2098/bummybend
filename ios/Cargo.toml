@@ -2,6 +2,7 @@
 name = "bummybend-ios"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "bummybend for iOS: the shared core behind a thin Swift app (cameras, video files, MIDI, HDMI out)"
 publish = false
 

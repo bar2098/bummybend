@@ -2,6 +2,7 @@
 name = "bummy-uvc"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "USB Video Class capture (capture cards, webcams) straight from the USB device, via libusb"
 publish = false
 
