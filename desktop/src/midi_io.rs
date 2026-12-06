@@ -27,40 +27,10 @@ impl MidiIo {
     }
 }
 
-/// Turns a raw MIDI byte stream into 3-byte channel messages (handles running status; skips real-time bytes).
-#[derive(Default)]
-pub struct Parser {
-    status: u8,
-    data: Vec<u8>,
-}
-
-impl Parser {
-    pub fn feed(&mut self, bytes: &[u8], mut emit: impl FnMut([u8; 3])) {
-        for &b in bytes {
-            if b >= 0xF8 {
-                continue; // clock, active sensing
-            }
-            if b & 0x80 != 0 {
-                self.status = if b < 0xF0 { b } else { 0 };
-                self.data.clear();
-                continue;
-            }
-            if self.status == 0 {
-                continue;
-            }
-            self.data.push(b);
-            let need = if matches!(self.status & 0xF0, 0xC0 | 0xD0) { 1 } else { 2 };
-            if self.data.len() == need {
-                emit([self.status, self.data[0], if need == 2 { self.data[1] } else { 0 }]);
-                self.data.clear();
-            }
-        }
-    }
-}
-
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use bummycore::midi::Parser;
     use std::collections::HashMap;
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
@@ -169,19 +139,5 @@ mod imp {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Parser;
-
-    #[test]
-    fn running_status_and_realtime() {
-        let mut got = Vec::new();
-        let mut p = Parser::default();
-        p.feed(&[0xB0, 19, 64, 0xF8, 20, 65, 0x90, 3], |m| got.push(m));
-        p.feed(&[127, 0xC0, 5], |m| got.push(m));
-        assert_eq!(got, vec![[0xB0, 19, 64], [0xB0, 20, 65], [0x90, 3, 127], [0xC0, 5, 0]]);
     }
 }

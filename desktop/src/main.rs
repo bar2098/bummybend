@@ -648,6 +648,11 @@ static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     let opt = |name: &str| argv.iter().position(|a| a == name).and_then(|i| argv.get(i + 1)).cloned();
+    if let Some(patch) = opt("--fingerprint") {
+        // development: the fingerprint of one patch on this GPU, to compare with another machine's
+        println!("{}", bummycore::selftest::fingerprint_of(&patch).unwrap_or_else(|e| e));
+        return;
+    }
     if argv.iter().any(|a| a == "--selftest") {
         // no windows: every reference patch through the GPU, and ffmpeg must answer (used by CI on each build)
         let ffmpeg_ok = std::process::Command::new(source::ffmpeg()).arg("-version").output().is_ok_and(|o| o.status.success());

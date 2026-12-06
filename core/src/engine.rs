@@ -35,7 +35,9 @@ pub async fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Su
                            lim.max_storage_buffers_per_shader_stage, META.bindings - 1));
     }
     // f16 sample storage halves the memory traffic of every pass, where the GPU supports it
-    let feats = adapter.features() & wgpu::Features::SHADER_F16;
+    // (BUMMY_NO_F16=1 forces the f32 path, to test what GPUs without f16 run)
+    let no_f16 = std::env::var("BUMMY_NO_F16").is_ok_and(|v| v == "1");
+    let feats = if no_f16 { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("bummybend"),
@@ -268,6 +270,20 @@ impl Engine {
         self.hcount = 0;
         self.has_src2 = false;
         self.out = None; // rebuild composite bindings
+    }
+
+    /// Forget everything carried from earlier frames (echo tails, history, frozen spectra...), as if just
+    /// started. The compiled shaders are kept: building them is the slow part, above all on phones.
+    pub fn reset(&mut self) {
+        let (w, h) = (self.w, self.h);
+        self.s = None;
+        self.enc_name.clear();
+        self.taps_key = None;
+        self.loop_active = false;
+        self.new_input = false;
+        if w > 0 {
+            self.configure(w, h);
+        }
     }
 
     /// frame: the input frame's bytes (RGBA pixels, or packed YUYV).

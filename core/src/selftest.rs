@@ -78,6 +78,8 @@ pub fn run(device: &wgpu::Device, queue: &wgpu::Queue, gpu: String, only: Option
     let audio: Vec<f32> = (0..META.c.AUDIO_N).map(|i| (0.6 * (2.0 * std::f64::consts::PI * 220.0 * i as f64 / 48000.0).sin()) as f32).collect();
     let cell_count = ((w / 16) * (h / 16)) as usize;
     let mut rep = Report { gpu, passed: 0, failed: Vec::new(), worst: (0.0, String::new()) };
+    let mut eng = Engine::new(device.clone(), queue.clone());
+    eng.configure(w, h);
     for (i, case) in index["cases"].as_array().unwrap().iter().enumerate() {
         let name = case["name"].as_str().unwrap();
         if only.is_some_and(|o| o != name) {
@@ -85,8 +87,7 @@ pub fn run(device: &wgpu::Device, queue: &wgpu::Queue, gpu: String, only: Option
         }
         let mut p = Patch::default();
         p.apply(&case["patch"]);
-        let mut eng = Engine::new(device.clone(), queue.clone()); // fresh engine: no state carried between cases
-        eng.configure(w, h);
+        eng.reset(); // no state carried between cases
         eng.upload2(&second);
         eng.set_audio(&audio);
         let mut bent = false;
@@ -106,6 +107,31 @@ pub fn run(device: &wgpu::Device, queue: &wgpu::Queue, gpu: String, only: Option
         if mean <= MAX_MEAN_DIFF { rep.passed += 1 } else { rep.failed.push(format!("{name} (off by {mean:.1})")) }
     }
     rep
+}
+
+/// The fingerprint (hex) of one ad-hoc patch, e.g. `{"enc": "s16le", "drive": 0.6}`: for comparing two GPUs.
+pub fn fingerprint_of(patch_json: &str) -> Result<String, String> {
+    let patch: serde_json::Value = serde_json::from_str(patch_json).map_err(|e| e.to_string())?;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let (_adapter, device, queue) = crate::block_on(request_device(&instance, None))?;
+    let (w, h, n, first) = (256, 144, 4, 500u64);
+    let frames = test_frames(w, h, n);
+    let rows: Vec<&[u8]> = frames[n as usize - 1].chunks((w * 4) as usize).collect();
+    let second: Vec<u8> = rows.iter().rev().flat_map(|r| r.iter().copied()).collect();
+    let mut p = Patch::default();
+    p.apply(&patch);
+    let mut eng = Engine::new(device.clone(), queue.clone());
+    eng.configure(w, h);
+    eng.upload2(&second);
+    let mut bent = false;
+    for (k, f) in frames.iter().enumerate() {
+        eng.upload(f);
+        let mut enc = device.create_command_encoder(&Default::default());
+        bent = eng.run(&mut enc, &p, first + k as u64);
+        queue.submit([enc.finish()]);
+    }
+    let img = if bent { eng.read_bent() } else { frames[n as usize - 1].clone() };
+    Ok(fingerprint(&img, w, h).iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Open the best GPU and run the self-test. Err = no usable GPU on this machine.

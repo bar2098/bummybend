@@ -145,8 +145,11 @@ pub const COMPOSITE: &str = include_str!("../shaders/composite.wgsl");
 pub const BLIT: &str = include_str!("../shaders/blit.wgsl");
 
 /// The bend shader with samples stored as f16 (half the memory traffic) or f32. Maths is always f32.
+/// Set BUMMY_BEND_SHADER=/path/to/bend.wgsl to try an edited shader without rebuilding the app.
 pub fn bend_shader(half: bool) -> String {
-    format!("{}{BEND}", if half { "enable f16;\nalias SF = f16;\n" } else { "alias SF = f32;\n" })
+    let edited = std::env::var("BUMMY_BEND_SHADER").ok().and_then(|p| std::fs::read_to_string(p).ok());
+    let body = edited.as_deref().unwrap_or(BEND);
+    format!("{}{body}", if half { "enable f16;\nalias SF = f16;\n" } else { "alias SF = f32;\n" })
 }
 
 #[cfg(test)]

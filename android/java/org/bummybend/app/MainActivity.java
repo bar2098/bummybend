@@ -1,0 +1,250 @@
+package org.bummybend.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import java.util.List;
+
+/** One screen: the controls. The picture goes to the preview and, when one is plugged in, an external display. */
+public final class MainActivity extends Activity implements SurfaceHolder.Callback {
+    private static final int PICK_VIDEO = 1, ASK_CAMERA = 2;
+
+    private SurfaceView view;
+    private Thread renderThread;
+    private volatile boolean rendering;
+    private Capture capture;
+    private Player player;
+    private Midi midi;
+    private Output output;
+    private String pendingCamera;
+    private boolean started;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        view = new SurfaceView(this);
+        view.getHolder().addCallback(this);
+        setContentView(view);
+        capture = new Capture(this);
+        player = new Player();
+        midi = new Midi(this);
+        output = new Output(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (!focus) return;
+        // hide the status and navigation bars: the whole screen is controls
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    // ---- the controls surface and the render thread ---------------------------------------------
+
+    @Override
+    public void surfaceCreated(SurfaceHolder h) {}
+
+    @Override
+    public void surfaceChanged(SurfaceHolder h, int format, int w, int height) {
+        stopRendering();
+        try {
+            Native.surface(h.getSurface(), w, height, getResources().getDisplayMetrics().density, getFilesDir().getAbsolutePath());
+        } catch (RuntimeException e) {
+            // no usable GPU: say so instead of a black screen
+            new android.app.AlertDialog.Builder(this).setTitle("bummybend can't run on this device").setMessage(e.getMessage())
+                    .setPositiveButton("Close", (d, w2) -> finish()).show();
+            return;
+        }
+        rendering = true;
+        renderThread = new Thread(() -> {
+            while (rendering) {
+                Native.render();
+                for (String a = Native.poll(); a != null; a = Native.poll()) {
+                    final String action = a;
+                    runOnUiThread(() -> handle(action));
+                }
+            }
+        }, "bummybend-render");
+        renderThread.start();
+        if (!started) {
+            started = true;
+            midi.start();
+            output.start();
+            sendSources();
+            if (getIntent().getBooleanExtra("selftest", false)) {
+                new Thread(() -> Native.info("status", Native.selftest())).start();
+            }
+            String saved = Native.savedTarget();
+            List<String[]> cams = capture.list();
+            if (saved != null && !saved.isEmpty()) {
+                openSource(saved);
+            } else if (!cams.isEmpty()) {
+                openSource(cams.get(0)[1]); // a USB capture card if the phone exposes one, else the back camera
+            }
+        }
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder h) {
+        stopRendering();
+        Native.surface(null, 0, 0, 1f, "");
+    }
+
+    private void stopRendering() {
+        rendering = false;
+        if (renderThread != null) {
+            try {
+                renderThread.join(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            renderThread = null;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopRendering();
+        capture.close();
+        player.close();
+        midi.stop();
+        output.stop();
+        super.onDestroy();
+    }
+
+    // ---- touch ----------------------------------------------------------------------------------
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int i = e.getActionIndex();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                Native.touch(e.getPointerId(i), 0, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int k = 0; k < e.getPointerCount(); k++) Native.touch(e.getPointerId(k), 1, e.getX(k), e.getY(k));
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                Native.touch(e.getPointerId(i), 2, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int k = 0; k < e.getPointerCount(); k++) Native.touch(e.getPointerId(k), 3, e.getX(k), e.getY(k));
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    // ---- what the core asks for -------------------------------------------------------------------
+
+    private void handle(String action) {
+        String[] p = action.split("\t");
+        switch (p[0]) {
+            case "open":
+                openSource(p.length > 1 ? p[1] : "");
+                break;
+            case "pick":
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("video/*");
+                startActivityForResult(pick, PICK_VIDEO);
+                break;
+            case "rescan":
+                sendSources();
+                break;
+            case "midi":
+                if (p.length == 4) midi.send(new byte[] {(byte) Integer.parseInt(p[1]), (byte) Integer.parseInt(p[2]), (byte) Integer.parseInt(p[3])});
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void sendSources() {
+        StringBuilder b = new StringBuilder();
+        for (String[] c : capture.list()) b.append(c[0]).append('\t').append(c[1]).append('\n');
+        Native.info("sources", b.toString());
+    }
+
+    private void openSource(String target) {
+        capture.close();
+        player.close();
+        Native.info("errors", "");
+        Native.info("target", target);
+        if (target.isEmpty()) return;
+        try {
+            if (target.startsWith("cam:")) {
+                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    pendingCamera = target;
+                    requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
+                    return;
+                }
+                Native.info("source", capture.open(target.substring(4)));
+            } else {
+                Uri uri = Uri.parse(target);
+                Native.info("source", name(uri) + "  " + player.open(this, uri));
+            }
+        } catch (Exception e) {
+            Native.info("errors", String.valueOf(e.getMessage()));
+        }
+    }
+
+    private String name(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (RuntimeException e) {
+            // no name available
+        }
+        return "video";
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code != ASK_CAMERA || pendingCamera == null) return;
+        String target = pendingCamera;
+        pendingCamera = null;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            openSource(target);
+        } else {
+            Native.info("errors", "Camera permission is needed for live video. Allow it in Settings.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        if (code != PICK_VIDEO || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            // keep access across restarts, so the video is still there next time
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) {
+            // this provider does not offer it: the video works until the app closes
+        }
+        openSource(uri.toString());
+    }
+}

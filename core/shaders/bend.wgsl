@@ -421,8 +421,11 @@ fn other(i: u32, off: u32) -> f32 { let base = (i / P.np) * P.np; return f32(src
   let i = g.x; if (i >= P.N) { return; }
   let a = A(REVERSE); let C = u32(a.y); let p = a.z;
   let k = i / C;
-  if (rnd(41u, k) < p) { let s0 = k * C; let e = min(s0 + C, P.N); dst[i] = SF(f32(src[s0 + (e - 1u - i)])); }
-  else { dst[i] = SF(f32(src[i])); }
+  // one store, with the index picked first: Adreno's compiler gets an if / else with a store in each
+  // branch wrong here
+  var j = i;
+  if (rnd(41u, k) < p) { let s0 = k * C; let e = min(s0 + C, P.N); j = s0 + (e - 1u - i); }
+  dst[i] = SF(f32(src[j]));
 }
 
 // samples above a threshold are sorted (ascending) back into the positions they came from

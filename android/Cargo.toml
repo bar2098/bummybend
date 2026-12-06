@@ -1,0 +1,23 @@
+[package]
+name = "bummybend-android"
+version = "0.1.0"
+edition = "2021"
+description = "bummybend for Android: the shared core behind a thin Java activity (camera, USB capture, MIDI, HDMI out)"
+publish = false
+
+[lib]
+name = "bummybend"
+crate-type = ["cdylib"]
+
+# `adb shell` self-test: every reference patch on the device's GPU, without installing the app
+[[bin]]
+name = "bummy-selftest"
+path = "src/selftest.rs"
+
+[target.'cfg(target_os = "android")'.dependencies]
+bummycore = { path = "../core" }
+jni = "0.21"
+ndk = "0.9"
+log = "0.4"
+android_logger = "0.15"
+zune-jpeg = "0.4"
