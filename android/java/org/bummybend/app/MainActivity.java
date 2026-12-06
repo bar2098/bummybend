@@ -219,15 +219,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Native.info("target", target);
         if (target.isEmpty()) return;
         try {
+            // Android only lets an app touch a camera or a USB video device once the camera permission is granted
+            if ((target.startsWith("usb:") || target.startsWith("cam:")) && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                pendingCamera = target;
+                Native.info("source", "waiting for permission");
+                requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
+                return;
+            }
             if (target.startsWith("usb:")) {
                 String desc = usb.open(target);
                 Native.info("source", desc == null ? "waiting for USB permission" : desc);
             } else if (target.startsWith("cam:")) {
-                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    pendingCamera = target;
-                    requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
-                    return;
-                }
                 Native.info("source", capture.open(target.substring(4)));
             } else {
                 Uri uri = Uri.parse(target);
@@ -255,7 +257,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             openSource(target);
         } else {
-            Native.info("errors", "Camera permission is needed for live video. Allow it in Settings.");
+            Native.info("errors", "Android needs the camera permission for capture cards and cameras. Allow it in Settings > Apps > bummybend.");
         }
     }
 

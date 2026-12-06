@@ -138,6 +138,8 @@ struct Stream {
     asm: Assembler,
     stop: Arc<AtomicBool>,
     active: AtomicUsize,
+    /// a transfer never reported back: its memory (and this struct, which its callback uses) must not be freed
+    leaked: bool,
 }
 
 extern "system" fn on_transfer(t: *mut ffi::libusb_transfer) {
@@ -311,7 +313,7 @@ impl Uvc {
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = stop.clone();
         let thread = std::thread::Builder::new().name("bummybend-usb".into()).spawn(move || {
-            let mut stream = Box::new(Stream { asm: Assembler::new(mode, frames), stop: stop2.clone(), active: AtomicUsize::new(0) });
+            let mut stream = Box::new(Stream { asm: Assembler::new(mode, frames), stop: stop2.clone(), active: AtomicUsize::new(0), leaked: false });
             let end = if let Some((_, ep, size)) = iso {
                 unsafe { run_iso(&ctx, &handle, ep, size, &mut stream) }
             } else {
@@ -322,6 +324,9 @@ impl Uvc {
             // on a desktop the system's own video driver was pushed aside: a device reset lets it come back
             #[cfg(not(target_os = "android"))]
             let _ = handle.reset();
+            if stream.leaked {
+                std::mem::forget(stream);
+            }
             if !stop2.load(Ordering::Relaxed) {
                 status(end);
             }
@@ -368,18 +373,25 @@ unsafe fn run_iso(ctx: &rusb::Context, handle: &rusb::DeviceHandle<rusb::Context
             quiet = std::time::Instant::now();
         }
     }
-    // let every transfer finish before its memory goes away
+    // every transfer must report back (its callback runs) before its memory goes away
     for t in &transfers {
         ffi::libusb_cancel_transfer(*t);
     }
-    let until = std::time::Instant::now() + Duration::from_millis(500);
+    let until = std::time::Instant::now() + Duration::from_secs(3);
     while stream.active.load(Ordering::Relaxed) > 0 && std::time::Instant::now() < until {
         let _ = ctx.handle_events(Some(Duration::from_millis(50)));
     }
-    for t in transfers {
-        ffi::libusb_free_transfer(t);
+    if stream.active.load(Ordering::Relaxed) > 0 {
+        // one never came back: leaking a few buffers is safe, freeing memory a late callback may touch is not
+        stream.leaked = true;
+        std::mem::forget(buffers);
+        std::mem::forget(transfers);
+    } else {
+        for t in transfers {
+            ffi::libusb_free_transfer(t);
+        }
+        drop(buffers);
     }
-    drop(buffers);
     end
 }
 
