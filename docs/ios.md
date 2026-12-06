@@ -32,12 +32,11 @@ The device must be paired, unlocked and have Developer Mode on.
 - **Capture cards and webcams over USB** work where iOS lists them as an external camera. USB-C iPads do
   (iPadOS 17 and later). iPhones do not: Apple lists USB video devices on iPad only, and iOS gives apps no
   other way to reach a USB device. On an iPhone, bummybend bends the phone's own cameras and video files.
-- **External display:** the output goes fullscreen on it and the controls stay on the device. Installed
-  as its own app, bummybend is given the display by iOS as a scene of its own. Run inside another app
-  (LiveContainer), iOS only reads the host's settings and offers no such scene; bummybend then puts a window
-  on the screen the older way. That fallback has not been confirmed on a device: if the display still
-  mirrors the phone, install bummybend as its own app. On iPads with Stage Manager the system may place the
-  output differently.
+- **External display:** the output goes fullscreen on it and the controls stay on the device. This needs
+  bummybend installed as its own app: iOS then gives it the display as a scene of its own. Run inside
+  another app (LiveContainer), iOS only reads the host's settings, offers no such scene, and mirrors the
+  phone's screen instead (seen on an iPhone 16; taking the screen the older UIKit way did not help there).
+  On iPads with Stage Manager the system may place the output differently.
 - **MIDI:** USB controllers. There is no Bluetooth MIDI pairing screen.
 - **Videos** you pick are copied into the app's Documents folder (visible in the Files app) and listed
   under VIDEOS.

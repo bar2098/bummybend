@@ -7,7 +7,6 @@ import UIKit
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         app.isIdleTimerDisabled = true // a show must not dim or lock the screen
-        ScreenOutput.shared.start()
         return true
     }
 }

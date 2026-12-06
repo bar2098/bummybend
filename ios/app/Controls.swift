@@ -98,7 +98,6 @@ final class Controls: UIViewController, UIDocumentPickerDelegate {
     private func start() {
         midi.start()
         OutputScene.shown?.attach()
-        ScreenOutput.shared.attach()
         let center = NotificationCenter.default
         center.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: .main) { [weak self] note in
             self?.plugged(note.object as? AVCaptureDevice, attached: true)
