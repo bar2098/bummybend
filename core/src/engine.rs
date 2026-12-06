@@ -388,7 +388,8 @@ impl Engine {
             w, h, lay.ns as u32, lay.l as u32, lay.rows as u32, lay.unit as u32, lay.c as u32, frame as u32,
             lay.pl as u32, p.drift as u32, (melt_on && self.melt_ready) as u32, c.CHUNK as u32,
             lay.nb as u32, lay.sb as u32, lay.yuv as u32, p.enc.ends_with("be") as u32,
-            self.hhead as u32, self.hcount as u32, lay.words as u32, nblk, nspec, loop_start as u32, 0, 0,
+            self.hhead as u32, self.hcount as u32, lay.words as u32, nblk, nspec, loop_start as u32,
+            p.out_codec().ends_with("be") as u32, 0,
         ];
         let mut block: Vec<u8> = bytemuck::cast_slice(&head).to_vec();
         block.extend_from_slice(bytemuck::cast_slice(&d.fx));

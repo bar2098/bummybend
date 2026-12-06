@@ -86,9 +86,9 @@ struct Params {
   W: u32, H: u32, N: u32, L: u32,          // N = samples, L = samples per picture line in one channel
   rows: u32, unit: u32, C: u32, frame: u32,
   np: u32, drift: u32, meltOk: u32, CK: u32, // np = samples per channel plane, CK = filter chunk
-  NB: u32, SB: u32, yuv: u32, be: u32,      // bytes per frame, bytes per sample, YUV mode, big-endian
+  NB: u32, SB: u32, yuv: u32, be: u32,      // bytes per frame, bytes per sample, YUV mode, read as big-endian
   hhead: u32, hcount: u32, words: u32, nblk: u32,   // history ring, u32 words per input frame, scan blocks
-  nspec: u32, loopStart: u32, pad1: u32, pad2: u32,
+  nspec: u32, loopStart: u32, beOut: u32, pad2: u32,   // beOut: written as big-endian
   fx: array<vec4f, FXN>,
 };
 
@@ -615,7 +615,7 @@ fn win(n: u32) -> f32 { return sqrt(0.5 - 0.5 * cos(TAU * f32(n) / 512.0)); }
     if (P.SB == 1u) { b = lut[LUT_ENC + u32(q + 32768)]; }
     else {
       let u = u32(q) & 0xffffu; let hi = u >> 8u; let lo = u & 255u;
-      b = select(select(hi, lo, part == 0u), select(lo, hi, part == 0u), P.be == 1u);
+      b = select(select(hi, lo, part == 0u), select(lo, hi, part == 0u), P.beOut == 1u);
     }
   }
   let fk = f32(k);

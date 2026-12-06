@@ -170,8 +170,8 @@ builds every package, self-tests the desktop ones, and publishes a release for e
   "turn off the screen when outputting video"): turn that off to see the controls.
 - **Performance:** phones start at 1280x720. 1080p is one tap away under BEND RES.
 - **Not on phones yet:** the JPEG / H.264 effects (they need ffmpeg), the sound effects, and the
-  second-source effects. Reading as 16-bit little-endian is wrong on Adreno GPUs (a driver difference
-  being tracked down); the 8-bit and big-endian modes are right.
+  second-source effects. The 16-bit modes lose one byte of every sample on Adreno GPUs (a shader
+  compiler fault being worked around); the 8-bit modes are right.
 
 ## Steam Deck notes
 
