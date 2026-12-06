@@ -295,7 +295,7 @@ fn strip(ui: &mut Ui, m: &mut Model, e: &'static Effect) {
     let kc = if on { color } else { Color32::from_rgb(115, 115, 128) };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let mut one = |ui: &mut Ui, m: &mut Model, key: String, label: &str, size: f32, pct: bool| {
+        let one = |ui: &mut Ui, m: &mut Model, key: String, label: &str, size: f32, pct: bool| {
             let mut v = m.patch.g(&key);
             let latched = m.midi.control_for(&format!("P:{key}")).is_some_and(|c| m.midi.latched.contains(c));
             let r = knob(ui, label, &mut v, size, kc, pct, latched);

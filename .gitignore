@@ -28,3 +28,7 @@ target/
 
 # Claude Code working folders
 .claude/
+
+# Xcode: per-user data
+xcuserdata/
+*.xcodeproj/project.xcworkspace/

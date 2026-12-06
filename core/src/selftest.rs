@@ -143,7 +143,7 @@ pub fn bench(w: u32, h: u32, only: Option<&str>, mut progress: impl FnMut(&str))
     let frames = test_frames(w, h, 2);
     let mut eng = Engine::new(device.clone(), queue.clone());
     eng.configure(w, h);
-    let mut run = |eng: &mut Engine, p: &Patch, n: u64| -> f32 {
+    let run = |eng: &mut Engine, p: &Patch, n: u64| -> f32 {
         eng.reset();
         eng.upload2(&frames[1]);
         // two frames to warm up (first-use allocations), then timed frames, each waited for

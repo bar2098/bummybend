@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "desktop", "android", "uvc"]
+members = ["core", "desktop", "android", "uvc", "ios"]
 default-members = ["core", "desktop", "uvc"]
 
 [profile.release]

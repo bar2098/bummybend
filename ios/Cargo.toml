@@ -1,0 +1,15 @@
+[package]
+name = "bummybend-ios"
+version = "0.1.0"
+edition = "2021"
+description = "bummybend for iOS: the shared core behind a thin Swift app (cameras, video files, MIDI, HDMI out)"
+publish = false
+
+[lib]
+name = "bummybend_ios"
+crate-type = ["staticlib"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+bummycore = { path = "../core" }
+log = "0.4"
+serde_json = "1"

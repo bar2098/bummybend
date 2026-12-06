@@ -250,6 +250,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bummybend-ios"
+version = "0.1.0"
+dependencies = [
+ "bummycore",
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "bummycore"
 version = "0.1.0"
 dependencies = [

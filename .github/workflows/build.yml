@@ -4,7 +4,7 @@
 #   macOS    bummybend-<version>-macos-arm64.zip / -macos-x64.zip   (bummybend.app)
 #   Windows  bummybend-<version>-windows-x64.zip                    (bummybend.exe)
 #   Android  bummybend-<version>-android-arm64.apk
-#   iOS      bummybend-<version>-ios.ipa                            (unsigned: for sideloading)
+#   iOS      bummybend-<version>-ios-unsigned.ipa                   (for sideloading tools)
 #
 # Every push and pull request runs it; the packages are kept as run artifacts. Pushing a tag like v1.0.0 also
 # publishes them as a GitHub Release.
@@ -133,9 +133,25 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
+  ios:
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: rustup target add aarch64-apple-ios
+      - name: Unsigned IPA (sideloading tools sign it with the user's own Apple ID)
+        run: VERSION="$(git describe --tags --always)" ios/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios
+          path: dist/*.ipa
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos, windows, android]
+    needs: [linux, macos, windows, android, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write

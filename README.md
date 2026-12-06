@@ -47,7 +47,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 | macOS | `…-macos-arm64.zip`, `…-macos-x64.zip` | Apple silicon tested (M4). The Intel build is produced by CI and not yet run on hardware. Unsigned: the first time, right-click the app and choose **Open**. |
 | Windows | `…-windows-x64.zip` | Built and self-tested by CI. Not yet run on real hardware. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
-| iOS / iPadOS | `…-ios.ipa` (unsigned, for sideloading) | See [docs/ios.md](docs/ios.md). |
+| iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Builds, and the same code passes the full self-test as a Mac build. Not yet run on an iPhone or iPad. See [docs/ios.md](docs/ios.md). |
 
 The desktop packages bundle ffmpeg (capture, video files, and the JPEG / H.264 effects); everything else
 is in the one binary. Each uses the system's GPU driver: Vulkan, Metal or DirectX 12.
@@ -129,6 +129,7 @@ pauses), and it made the phone versions possible at all.
     desktop/package/appimage.sh                    # Linux AppImage   (BUNDLE_FFMPEG=1 to include ffmpeg)
     desktop/package/macos.sh                       # macOS .app
     android/build.sh                               # Android APK (SDK + NDK + JDK; no Gradle)
+    ios/build.sh                                   # iOS: unsigned IPA; `ios/build.sh install` signs and installs
 
 Options for the desktop app: `--source /dev/video0 | avfoundation:NAME | dshow:NAME | FILE`,
 `--res WxH`, `--scene NAME`, `--fps N`. For docs: `--still OUT.png --source CLIP --patch JSON` renders a
@@ -143,7 +144,7 @@ builds every package, self-tests the desktop ones, and publishes a release for e
       data/     effects.json (the effect list), golden.* (reference fingerprints)
     desktop/    Linux / macOS / Windows shell: windows, ffmpeg capture, MIDI, sound, packaging
     android/    Android shell: Java activity + JNI bridge, build script
-    ios/        iOS shell
+    ios/        iOS / iPadOS shell: Swift app + C bridge, Xcode project, build script
     uvc/        USB Video Class capture straight from the USB device (what Android uses for capture cards)
     examples/   an example MIDI bindings file
     docs/       Steam Deck notes, iOS notes, pictures

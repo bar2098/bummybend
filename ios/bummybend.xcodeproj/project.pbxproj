@@ -1,0 +1,139 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Written by hand and kept small: one app target. Its sources are whatever is in app/ (a folder Xcode keeps in
+   step with the disk, so a new Swift file needs no entry here) and its build settings are in bummybend.xcconfig.
+   The Rust core is a static library that ios/build.sh builds; run `ios/build.sh lib` before building from Xcode. */
+
+		B0000000000000000000A001 /* bummybend.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = bummybend.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0000000000000000000A002 /* app */ = {isa = PBXFileSystemSynchronizedRootGroup; path = app; sourceTree = "<group>"; };
+		B0000000000000000000A003 /* bummy.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bummy.h; sourceTree = "<group>"; };
+		B0000000000000000000A004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B0000000000000000000A005 /* bummybend.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = bummybend.xcconfig; sourceTree = "<group>"; };
+
+		B0000000000000000000B001 = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000A002 /* app */,
+				B0000000000000000000A003 /* bummy.h */,
+				B0000000000000000000A004 /* Info.plist */,
+				B0000000000000000000A005 /* bummybend.xcconfig */,
+				B0000000000000000000B002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B0000000000000000000B002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000A001 /* bummybend.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+
+		B0000000000000000000C001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B0000000000000000000C002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B0000000000000000000C003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+
+		B0000000000000000000D001 /* bummybend */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0000000000000000000E002 /* Build configuration list for PBXNativeTarget "bummybend" */;
+			buildPhases = (
+				B0000000000000000000C001 /* Sources */,
+				B0000000000000000000C002 /* Frameworks */,
+				B0000000000000000000C003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B0000000000000000000A002 /* app */,
+			);
+			name = bummybend;
+			productName = bummybend;
+			productReference = B0000000000000000000A001 /* bummybend.app */;
+			productType = "com.apple.product-type.application";
+		};
+
+		B0000000000000000000D000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = B0000000000000000000E001 /* Build configuration list for PBXProject "bummybend" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = B0000000000000000000B001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B0000000000000000000B002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B0000000000000000000D001 /* bummybend */,
+			);
+		};
+
+		B0000000000000000000F001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		B0000000000000000000F002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B0000000000000000000F003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0000000000000000000A005 /* bummybend.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		B0000000000000000000F004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0000000000000000000A005 /* bummybend.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+
+		B0000000000000000000E001 /* Build configuration list for PBXProject "bummybend" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B0000000000000000000F001 /* Debug */,
+				B0000000000000000000F002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B0000000000000000000E002 /* Build configuration list for PBXNativeTarget "bummybend" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B0000000000000000000F003 /* Debug */,
+				B0000000000000000000F004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = B0000000000000000000D000 /* Project object */;
+}
