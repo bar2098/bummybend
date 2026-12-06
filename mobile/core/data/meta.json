@@ -1,0 +1,1136 @@
+{
+ "effects": [
+  {
+   "id": "skew",
+   "group": "READ",
+   "name": "WRONG LINE LENGTH",
+   "x": "BYTES/LINE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Each line is read with extra bytes, so rows lean and wrap."
+  },
+  {
+   "id": "slip",
+   "group": "READ",
+   "name": "WRONG FRAME LENGTH",
+   "x": "LINE FRACTION",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Frames are cut from the stream at the wrong length, so the frame edge crawls through the picture."
+  },
+  {
+   "id": "skip",
+   "group": "READ",
+   "name": "SKIP BYTES",
+   "x": "EXTRA BYTES",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The first N bytes are skipped (like a wrong header size). 1 or 2 extra bytes rotate the colours."
+  },
+  {
+   "id": "jitter",
+   "group": "READ",
+   "name": "RANDOM LINE SHIFT",
+   "x": "LINES HIT",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Random lines are read from a shifted position."
+  },
+  {
+   "id": "split",
+   "group": "READ",
+   "name": "OFFSET R G B",
+   "x": "ANGLE",
+   "xdef": 0.1,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Red, green and blue are read from different positions (RGB only)."
+  },
+  {
+   "id": "bitdelay",
+   "group": "READ",
+   "name": "BIT PLANE DELAY",
+   "x": "WHICH BITS",
+   "xdef": 0.8,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Each bit of every byte comes from a different past frame. WHICH BITS: low = low bits late, high = high bits late."
+  },
+  {
+   "id": "xorold",
+   "group": "READ",
+   "name": "XOR WITH OLD FRAME",
+   "x": "FRAMES BACK",
+   "xdef": 0.2,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The bytes are XORed with the bytes of a frame from the past."
+  },
+  {
+   "id": "xor",
+   "group": "BYTES",
+   "name": "FLIP BITS",
+   "x": "BAND SIZE",
+   "xdef": 0.4,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Bits are flipped (XOR) in bands of the stream. More = more bits, up to the top bit."
+  },
+  {
+   "id": "rotbits",
+   "group": "BYTES",
+   "name": "ROTATE BITS",
+   "x": "BAND SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The bits inside each byte are rotated left, in bands of the stream."
+  },
+  {
+   "id": "carry",
+   "group": "BYTES",
+   "name": "ADD WITH CARRY",
+   "x": "BAND SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "A number is added to every byte and the overflow carries into the next byte, like one giant integer."
+  },
+  {
+   "id": "replace",
+   "group": "BYTES",
+   "name": "REPLACE BYTE VALUE",
+   "x": "FIND",
+   "xdef": 0.5,
+   "y": "REPLACE WITH",
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Bytes near the FIND value are replaced with the REPLACE value. More = a wider range of values matched."
+  },
+  {
+   "id": "insert",
+   "group": "BYTES",
+   "name": "INSERT BYTES",
+   "x": "BYTES EACH",
+   "xdef": 0.1,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Random bytes are inserted; everything after each insert shifts along, so the picture shears below it."
+  },
+  {
+   "id": "delete",
+   "group": "BYTES",
+   "name": "DELETE BYTES",
+   "x": "BYTES EACH",
+   "xdef": 0.1,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Bytes are deleted; everything after pulls back. The end of the frame runs out and goes black."
+  },
+  {
+   "id": "wordpad",
+   "group": "BYTES",
+   "name": "WORDPAD 0A>0D0A",
+   "x": "MATCH BYTE",
+   "xdef": 0.0392156862745098,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Like saving an image in WordPad: a 0D byte is inserted before every 0A byte. More = more of the matches."
+  },
+  {
+   "id": "swapnib",
+   "group": "BYTES",
+   "name": "SWAP NIBBLES",
+   "x": "BAND SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The two 4-bit halves of every byte swap places, in bands of the stream."
+  },
+  {
+   "id": "graycode",
+   "group": "BYTES",
+   "name": "GRAY CODE",
+   "x": "BAND SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Every byte is replaced by its Gray code (byte XOR byte>>1), so neighbouring values scatter."
+  },
+  {
+   "id": "shiftbits",
+   "group": "BYTES",
+   "name": "SHIFT BITS",
+   "x": "LEFT / RIGHT",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Every byte's bits are shifted out and the gap fills with zeros. More = more bits lost."
+  },
+  {
+   "id": "xorcount",
+   "group": "BYTES",
+   "name": "XOR WITH BYTE COUNTER",
+   "x": "COUNT SPEED",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Every byte is XORed with its own position in the stream (a counter): moire stripes."
+  },
+  {
+   "id": "dropnth",
+   "group": "BYTES",
+   "name": "DROP EVERY NTH BYTE",
+   "x": "N",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Every Nth byte is deleted, so everything after it slides one more byte each time."
+  },
+  {
+   "id": "dupnth",
+   "group": "BYTES",
+   "name": "DOUBLE EVERY NTH BYTE",
+   "x": "N",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Every Nth byte is written twice, so everything after it slides the other way."
+  },
+  {
+   "id": "bayer",
+   "group": "DITHER",
+   "name": "BAYER DITHER",
+   "x": "MATRIX SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Written bytes cut to fewer levels using an ordered (Bayer) threshold pattern. More = fewer levels, down to 1 bit."
+  },
+  {
+   "id": "randdither",
+   "group": "DITHER",
+   "name": "RANDOM DITHER",
+   "x": "NOISE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Written bytes cut to fewer levels using random thresholds that change every frame."
+  },
+  {
+   "id": "diffuse",
+   "group": "DITHER",
+   "name": "ERROR DIFFUSION",
+   "x": "ERROR CARRIED",
+   "xdef": 0.8,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Samples cut to a few levels, each sample's rounding error pushed onto the next one (1D Floyd-Steinberg, the same thing as audio noise shaping)."
+  },
+  {
+   "id": "pixfmt",
+   "group": "SHOW",
+   "name": "WRONG PIXEL FORMAT",
+   "x": "FORMAT",
+   "xdef": 0.4,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The bytes are turned into pixels as if they were another format. FORMAT: RGBA, BGR, RGB565, GRAY8, RGB332, YUV. Applied in bands; more = more of the picture."
+  },
+  {
+   "id": "palette",
+   "group": "SHOW",
+   "name": "SHOW BYTES AS PALETTE",
+   "x": "PALETTE",
+   "xdef": 0.2,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Each pixel's first byte is used as an index into a colour palette. PALETTE: rainbow, VGA, thermal, cycling."
+  },
+  {
+   "id": "addrstuck",
+   "group": "HW",
+   "name": "ADDRESS BIT STUCK",
+   "x": "ADDRESS BIT",
+   "xdef": 0.4,
+   "y": "LOW / HIGH",
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "One bit of every frame-store read address is stuck at 0 or 1, like a RAM address pin grounded or tied high. Low bits repeat runs of bytes; high bits repeat bands of lines. AMOUNT = how much of the frame the flaky contact touches."
+  },
+  {
+   "id": "addrswap",
+   "group": "HW",
+   "name": "ADDRESS BITS SWAPPED",
+   "x": "BIT A",
+   "xdef": 0.3,
+   "y": "BIT B",
+   "ydef": 0.7,
+   "main": "AMOUNT",
+   "hint": "Two frame-store address lines are swapped, as if two RAM address pins were miswired."
+  },
+  {
+   "id": "addrbridge",
+   "group": "HW",
+   "name": "ADDRESS BITS SHORTED",
+   "x": "BIT A",
+   "xdef": 0.3,
+   "y": "BIT B",
+   "ydef": 0.7,
+   "main": "AMOUNT",
+   "hint": "Two address lines are wired together, so both read as A AND B."
+  },
+  {
+   "id": "addraudio",
+   "group": "HW",
+   "name": "AUDIO ON ADDRESS LINE",
+   "x": "ADDRESS BIT",
+   "xdef": 0.4,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The audio input drives one frame-store address bit (the AVE5 bend: audio into a RAM pin through a pot). AMOUNT sets the threshold."
+  },
+  {
+   "id": "datalow",
+   "group": "HW",
+   "name": "DATA BIT STUCK LOW",
+   "x": "DATA BIT",
+   "xdef": 0.9,
+   "y": "CHANNEL",
+   "ydef": 1.0,
+   "main": "AMOUNT",
+   "hint": "One data-bus bit reads 0 on one channel (or all). CHANNEL: R/Y, G/U, B/V, all."
+  },
+  {
+   "id": "datahigh",
+   "group": "HW",
+   "name": "DATA BIT STUCK HIGH",
+   "x": "DATA BIT",
+   "xdef": 0.9,
+   "y": "CHANNEL",
+   "ydef": 1.0,
+   "main": "AMOUNT",
+   "hint": "One data-bus bit reads 1 on one channel (or all). CHANNEL: R/Y, G/U, B/V, all."
+  },
+  {
+   "id": "dram",
+   "group": "HW",
+   "name": "RAM NOT REFRESHED",
+   "x": "RETENTION",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "A frame store whose writes fail on some rows (AMOUNT) and which isn't refreshed: every bit decays to its ground state after its own random retention time, in alternating 64-row blocks."
+  },
+  {
+   "id": "tmdserr",
+   "group": "HW",
+   "name": "HDMI BIT ERRORS",
+   "x": "BURST LENGTH",
+   "xdef": 0.3,
+   "y": "CHANNEL",
+   "ydef": 1.0,
+   "main": "AMOUNT",
+   "hint": "Each byte is encoded to its 10-bit HDMI (TMDS) symbol, bits of the symbol are flipped in bursts, and it's decoded again. CHANNEL: blue, green, red, all. (Running disparity approximated per byte.)"
+  },
+  {
+   "id": "tmdsdrop",
+   "group": "HW",
+   "name": "HDMI CHANNEL DROPOUT",
+   "x": "HOLD LENGTH",
+   "xdef": 0.3,
+   "y": "CHANNEL",
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "One HDMI link channel loses lock and holds its last value for a run of pixels. CHANNEL: blue, green, red, all."
+  },
+  {
+   "id": "hsync",
+   "group": "HW",
+   "name": "MISSED HSYNC",
+   "x": "BLANKING SLIP",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Line syncs are missed, so the line counter runs on: every line below a missed sync is displaced, plus the horizontal slip of the blanking."
+  },
+  {
+   "id": "linebuf",
+   "group": "HW",
+   "name": "LINE BUFFER OVERRUN",
+   "x": "BUFFER SIZE",
+   "xdef": 0.5,
+   "y": "READ LAG",
+   "ydef": 0.3,
+   "main": "AMOUNT",
+   "hint": "A scaler line buffer shorter than the line: writing wraps round and overwrites the start, and the reader lags behind."
+  },
+  {
+   "id": "fields",
+   "group": "HW",
+   "name": "INTERLACE FIELD ERROR",
+   "x": "MODE",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The two interlaced fields are mixed up. MODE: fields swapped, even field repeated, odd field repeated, field shifted one line."
+  },
+  {
+   "id": "composite",
+   "group": "HW",
+   "name": "COMPOSITE DECODER PHASE ERROR",
+   "x": "SUBCARRIER",
+   "xdef": 0.3,
+   "y": "CHROMA GAIN",
+   "ydef": 0.5,
+   "main": "AMOUNT",
+   "hint": "The picture is encoded into a composite colour signal (luma + chroma on a subcarrier) and decoded with the wrong subcarrier phase (AMOUNT): colour bleeding, rainbows and dot crawl from the decoder itself."
+  },
+  {
+   "id": "drive",
+   "group": "DIST",
+   "name": "WAVEFOLD",
+   "x": "BIAS",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Wavefolding distortion: loud samples fold back over themselves."
+  },
+  {
+   "id": "crush",
+   "group": "DIST",
+   "name": "BITCRUSH",
+   "x": "BITS",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Lower sample rate (samples held) and fewer bits."
+  },
+  {
+   "id": "smear",
+   "group": "DIST",
+   "name": "LOW-PASS",
+   "x": "RESONANCE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Resonant low-pass filter: smears and rings."
+  },
+  {
+   "id": "edge",
+   "group": "DIST",
+   "name": "HIGH-PASS",
+   "x": "RESONANCE",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Resonant high-pass filter: outlines."
+  },
+  {
+   "id": "ring",
+   "group": "DIST",
+   "name": "RING MOD",
+   "x": "FREQUENCY",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Samples multiplied by a sine wave: stripes and inversions."
+  },
+  {
+   "id": "phaser",
+   "group": "MOD",
+   "name": "PHASER",
+   "x": "RATE",
+   "xdef": 0.35,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Audacity's phaser: 4 all-pass stages with feedback, swept."
+  },
+  {
+   "id": "wah",
+   "group": "MOD",
+   "name": "WAHWAH",
+   "x": "RATE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Audacity's wahwah: a swept resonant filter."
+  },
+  {
+   "id": "wobble",
+   "group": "MOD",
+   "name": "VIBRATO",
+   "x": "RATE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "A delay swept by a sine wave: wavy warp."
+  },
+  {
+   "id": "tape",
+   "group": "MOD",
+   "name": "VARISPEED",
+   "x": "FLUTTER",
+   "xdef": 0.4,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Playback speed wanders, so the stream stretches and slides."
+  },
+  {
+   "id": "echo",
+   "group": "TIME",
+   "name": "ECHO",
+   "x": "DELAY",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Audacity's echo: delayed copies fed back."
+  },
+  {
+   "id": "reverb",
+   "group": "TIME",
+   "name": "REVERB",
+   "x": "ROOM SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Many small delayed copies: diffuse ghosts."
+  },
+  {
+   "id": "stutter",
+   "group": "TIME",
+   "name": "REPEAT CHUNKS",
+   "x": "CHUNK SIZE",
+   "xdef": 0.7,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Chunks of the stream are replaced by the chunk before them."
+  },
+  {
+   "id": "scatter",
+   "group": "TIME",
+   "name": "COPY RANDOM CHUNKS",
+   "x": "CHUNK SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Chunks are overwritten with copies from random places."
+  },
+  {
+   "id": "reverse",
+   "group": "TIME",
+   "name": "REVERSE CHUNKS",
+   "x": "CHUNK SIZE",
+   "xdef": 0.75,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Chunks of the stream are played backwards."
+  },
+  {
+   "id": "sort",
+   "group": "TIME",
+   "name": "SORT SAMPLES",
+   "x": "BLOCK SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "In each block, the samples above a threshold are sorted."
+  },
+  {
+   "id": "fshift",
+   "group": "FFT",
+   "name": "SHIFT FREQUENCIES",
+   "x": "UP / DOWN",
+   "xdef": 0.7,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "FFT bins moved up (right half of the knob) or down."
+  },
+  {
+   "id": "fblur",
+   "group": "FFT",
+   "name": "BLUR SPECTRUM",
+   "x": "WIDTH",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Neighbouring FFT bin magnitudes averaged."
+  },
+  {
+   "id": "ffreeze",
+   "group": "FFT",
+   "name": "FREEZE SPECTRUM",
+   "x": "KEEP PHASE",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "FFT magnitudes held from earlier frames. 100% = frozen."
+  },
+  {
+   "id": "fphase",
+   "group": "FFT",
+   "name": "ZERO PHASES",
+   "x": "RANDOMIZE",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "FFT phases pulled to zero (or to random with RANDOMIZE)."
+  },
+  {
+   "id": "vocode",
+   "group": "FFT",
+   "name": "VOCODE BY 2ND SOURCE",
+   "x": "SMOOTHING",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "FFT magnitudes taken from the 2nd source, phases from this one."
+  },
+  {
+   "id": "xor2",
+   "group": "MIX",
+   "name": "XOR WITH 2ND SOURCE",
+   "x": "BAND SIZE",
+   "xdef": 0.6,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The bytes are XORed with the 2nd source's bytes."
+  },
+  {
+   "id": "mul2",
+   "group": "MIX",
+   "name": "MULTIPLY BY 2ND SOURCE",
+   "x": "OFFSET",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Samples multiplied by the 2nd source's samples (ring mod)."
+  },
+  {
+   "id": "add2",
+   "group": "MIX",
+   "name": "ADD 2ND SOURCE",
+   "x": "OFFSET",
+   "xdef": 0.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The 2nd source's samples added in."
+  },
+  {
+   "id": "chdelay",
+   "group": "MIX",
+   "name": "DELAY ONE CHANNEL",
+   "x": "WHICH CHANNEL",
+   "xdef": 1.0,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "One channel is read from further along the stream."
+  },
+  {
+   "id": "chswap",
+   "group": "MIX",
+   "name": "SWAP CHANNELS",
+   "x": "BAND SIZE",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Channels swap places in bands of the stream."
+  },
+  {
+   "id": "audmod",
+   "group": "MIX",
+   "name": "AUDIO MOVES KNOBS",
+   "x": "SMOOTHING",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The loudness of the audio input turns every active effect up and down."
+  },
+  {
+   "id": "audmix",
+   "group": "MIX",
+   "name": "MIX AUDIO INTO DATA",
+   "x": "STRETCH",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The audio input's samples are added into the stream."
+  },
+  {
+   "id": "soundloop",
+   "group": "MIX",
+   "name": "SOUND CARD LOOP",
+   "x": "LINES COVERED",
+   "xdef": 0.2,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "A strip of the stream is played out of the sound card, and what comes back in is written over it. Patch the output through pedals into the input."
+  },
+  {
+   "id": "jpeg",
+   "group": "CODEC",
+   "name": "JPEG BYTE CORRUPTION",
+   "x": "JPEG QUALITY",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Each frame is JPEG-encoded, bytes in the compressed image data are overwritten, then it's decoded."
+  },
+  {
+   "id": "h264drop",
+   "group": "CODEC",
+   "name": "H.264 DROP KEYFRAMES",
+   "x": "KEYFRAME GAP",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The video is H.264-encoded and keyframes are thrown away, so motion is painted onto old pictures (datamosh)."
+  },
+  {
+   "id": "h264rep",
+   "group": "CODEC",
+   "name": "H.264 REPEAT FRAMES",
+   "x": "REPEATS",
+   "xdef": 0.3,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "H.264 motion frames are sent several times over, so movement smears and blooms."
+  },
+  {
+   "id": "melt",
+   "group": "FRAME",
+   "name": "KEEP OLD BYTES",
+   "x": "DRIP",
+   "xdef": 0.4,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "Where a sample barely changed since last frame, last frame's value is kept, shifted down."
+  },
+  {
+   "id": "trails",
+   "group": "FRAME",
+   "name": "VIDEO FEEDBACK",
+   "x": "ZOOM",
+   "xdef": 0.5,
+   "y": null,
+   "ydef": 0.0,
+   "main": "AMOUNT",
+   "hint": "The last output is drawn under the new one, zoomed (centre = none)."
+  }
+ ],
+ "groups": [
+  {
+   "key": "READ",
+   "title": "READ THE BYTES WRONG",
+   "where": "Applied while the frame's bytes are read in, before they become samples.",
+   "tab": "READ",
+   "color": [
+    1.0,
+    0.24,
+    0.5
+   ]
+  },
+  {
+   "key": "BYTES",
+   "title": "EDIT THE WRITTEN BYTES",
+   "where": "Applied to the bytes after the samples are written back, like a hex editor.",
+   "tab": "BYTES",
+   "color": [
+    1.0,
+    0.85,
+    0.2
+   ]
+  },
+  {
+   "key": "DITHER",
+   "title": "DITHER",
+   "where": "Values cut down to fewer levels, with the rounding spread out as patterns or noise.",
+   "tab": "DITHER",
+   "color": [
+    0.82,
+    0.82,
+    0.86
+   ]
+  },
+  {
+   "key": "SHOW",
+   "title": "SHOW THE BYTES WRONG",
+   "where": "Applied when the finished bytes are turned back into pixels.",
+   "tab": "SHOW",
+   "color": [
+    0.95,
+    0.42,
+    0.95
+   ]
+  },
+  {
+   "key": "HW",
+   "title": "HARDWARE FAULTS",
+   "where": "The ways real video hardware breaks: frame-store address and data lines, RAM that isn't refreshed, HDMI link bit errors, lost sync, scaler buffers, interlacing, composite colour decoding.",
+   "tab": "FAULTS",
+   "color": [
+    0.35,
+    1.0,
+    0.75
+   ]
+  },
+  {
+   "key": "DIST",
+   "title": "AUDIO: DISTORT + FILTER",
+   "where": "Audio effects on the samples.",
+   "tab": "DISTORT",
+   "color": [
+    1.0,
+    0.55,
+    0.1
+   ]
+  },
+  {
+   "key": "MOD",
+   "title": "AUDIO: MODULATE",
+   "where": "Audio effects on the samples, swept by an oscillator.",
+   "tab": "MODULATE",
+   "color": [
+    0.2,
+    0.85,
+    1.0
+   ]
+  },
+  {
+   "key": "TIME",
+   "title": "AUDIO: TIME + BUFFER",
+   "where": "Audio effects that move samples around in time.",
+   "tab": "TIME",
+   "color": [
+    0.55,
+    1.0,
+    0.3
+   ]
+  },
+  {
+   "key": "FFT",
+   "title": "FFT: EDIT THE SPECTRUM",
+   "where": "The samples go through a 512-point FFT, get edited, and come back.",
+   "tab": "FFT",
+   "color": [
+    0.4,
+    0.55,
+    1.0
+   ]
+  },
+  {
+   "key": "MIX",
+   "title": "OTHER STREAMS",
+   "where": "Another video, an older frame, or sound mixed into the data.",
+   "tab": "MIX",
+   "color": [
+    1.0,
+    0.5,
+    0.85
+   ]
+  },
+  {
+   "key": "CODEC",
+   "title": "CORRUPT COMPRESSED VIDEO",
+   "where": "The frame is compressed, the compressed bytes are damaged, then decoded.",
+   "tab": "CODEC",
+   "color": [
+    1.0,
+    0.3,
+    0.25
+   ]
+  },
+  {
+   "key": "FRAME",
+   "title": "BETWEEN FRAMES",
+   "where": "Uses the previous output frame.",
+   "tab": "FRAMES",
+   "color": [
+    0.75,
+    0.45,
+    1.0
+   ]
+  }
+ ],
+ "chain": [
+  "skew",
+  "slip",
+  "jitter",
+  "mul2",
+  "add2",
+  "audmix",
+  "soundloop",
+  "crush",
+  "smear",
+  "edge",
+  "ring",
+  "phaser",
+  "wah",
+  "wobble",
+  "tape",
+  "echo",
+  "reverb",
+  "stutter",
+  "scatter",
+  "reverse",
+  "sort",
+  "spectral",
+  "chdelay",
+  "chswap",
+  "diffuse",
+  "melt"
+ ],
+ "sets": {
+  "GPU_ONLY": [
+   "trails"
+  ],
+  "CPU_STAGE": [
+   "audmod",
+   "h264drop",
+   "h264rep",
+   "jpeg"
+  ],
+  "READ_SIDE": [
+   "addraudio",
+   "addrbridge",
+   "addrstuck",
+   "addrswap",
+   "bitdelay",
+   "datahigh",
+   "datalow",
+   "skip",
+   "split",
+   "xor2",
+   "xorold"
+  ],
+  "BYTE_SIDE": [
+   "bayer",
+   "graycode",
+   "randdither",
+   "replace",
+   "rotbits",
+   "shiftbits",
+   "swapnib",
+   "xor",
+   "xorcount"
+  ],
+  "EDITS": [
+   "delete",
+   "dropnth",
+   "dupnth",
+   "insert",
+   "wordpad"
+  ],
+  "SHOW_SIDE": [
+   "composite",
+   "fields",
+   "hsync",
+   "linebuf",
+   "palette",
+   "pixfmt",
+   "tmdsdrop",
+   "tmdserr"
+  ],
+  "SPECTRAL": [
+   "fblur",
+   "ffreeze",
+   "fphase",
+   "fshift",
+   "vocode"
+  ],
+  "NEEDS_SRC2": [
+   "add2",
+   "mul2",
+   "vocode",
+   "xor2"
+  ],
+  "NEEDS_HIST": [
+   "bitdelay",
+   "xorold"
+  ],
+  "NEEDS_AUDIO": [
+   "addraudio",
+   "audmix",
+   "audmod",
+   "soundloop"
+  ]
+ },
+ "pixfmts": 6,
+ "palettes": 4,
+ "codecs": [
+  {
+   "id": "ulaw",
+   "name": "U-Law (8-bit)",
+   "bytes": 1
+  },
+  {
+   "id": "alaw",
+   "name": "A-Law (8-bit)",
+   "bytes": 1
+  },
+  {
+   "id": "pcm",
+   "name": "unsigned 8-bit",
+   "bytes": 1
+  },
+  {
+   "id": "s8",
+   "name": "signed 8-bit",
+   "bytes": 1
+  },
+  {
+   "id": "s16le",
+   "name": "signed 16-bit little-endian",
+   "bytes": 2
+  },
+  {
+   "id": "s16be",
+   "name": "signed 16-bit big-endian",
+   "bytes": 2
+  }
+ ],
+ "resolutions": [
+  "1920x1080",
+  "1280x720",
+  "960x540",
+  "640x360",
+  "320x180"
+ ],
+ "pipelines": {
+  "pointwise": [
+   "add2",
+   "audmix",
+   "chdelay",
+   "chswap",
+   "crush",
+   "echo",
+   "jitter",
+   "melt",
+   "mul2",
+   "reverb",
+   "reverse",
+   "ring",
+   "scatter",
+   "skew",
+   "slip",
+   "soundloop",
+   "stutter",
+   "tape",
+   "wobble"
+  ],
+  "chunked": [
+   "diffuse",
+   "edge",
+   "phaser",
+   "smear",
+   "wah"
+  ],
+  "other": [
+   "decode",
+   "decode2",
+   "encode",
+   "carry",
+   "edit_scan1",
+   "edit_scan2",
+   "edit_scatter",
+   "pack",
+   "pack_clean",
+   "loopgrab",
+   "spec_block",
+   "spec_combine",
+   "sort",
+   "dram"
+  ]
+ },
+ "read_only_bindings": [
+  1,
+  3,
+  5,
+  6,
+  7,
+  8,
+  12,
+  13,
+  14,
+  15,
+  17
+ ],
+ "bindings": 20,
+ "const": {
+  "FX_VEC4": 152,
+  "HMAX": 16,
+  "TAPS": 16,
+  "AUDIO_N": 4096,
+  "CHUNK": 1024,
+  "LUT_ENC": 256,
+  "LUT_TAPS": 65792,
+  "LUT_ROWS": 65824,
+  "LUT_SIZE": 67872,
+  "PARAMS_SIZE": 2528,
+  "BITDELAY_D": 71
+ }
+}

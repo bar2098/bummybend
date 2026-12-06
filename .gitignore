@@ -22,3 +22,6 @@ claude-session.tgz
 # Packaging output
 build/
 dist/
+
+# Rust build output
+target/

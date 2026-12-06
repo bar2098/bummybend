@@ -1,0 +1,11 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Runs the phone app's core in a desktop window, and checks it against the Python engine"
+publish = false
+
+[dependencies]
+bummycore = { path = "../core" }
+winit = "0.30"
+serde_json = "1"
