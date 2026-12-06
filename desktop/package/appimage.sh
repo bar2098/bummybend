@@ -20,7 +20,7 @@ mkdir -p "$APPDIR/usr/bin" "$OUT"
 
 cp "$BIN" "$APPDIR/usr/bin/bummybend"
 if [ "${BUNDLE_FFMPEG:-0}" = 1 ]; then
-  "$HERE/ffmpeg.sh" linux-x64 "$APPDIR/usr/bin/ffmpeg"
+  "$HERE/ffmpeg.sh" linux-x64 "$APPDIR/usr/bin/ffmpeg" "$APPDIR/usr/share/doc/ffmpeg/LICENSE"
 fi
 cp "$ROOT/assets/icon.png" "$APPDIR/bummybend.png"
 cat > "$APPDIR/bummybend.desktop" <<DESK

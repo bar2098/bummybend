@@ -21,7 +21,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN" "$APP/Contents/MacOS/bummybend"
 if [ "${BUNDLE_FFMPEG:-0}" = 1 ]; then
-  "$HERE/ffmpeg.sh" "$FF" "$APP/Contents/MacOS/ffmpeg"
+  "$HERE/ffmpeg.sh" "$FF" "$APP/Contents/MacOS/ffmpeg" "$APP/Contents/Resources/ffmpeg-LICENSE.txt"
 fi
 
 # the icon, in the sizes macOS wants

@@ -19,8 +19,9 @@ enum B {
     Dummy,
 }
 
+/// Open the GPU: the one wgpu prefers or, if that one cannot be used, any other this machine has.
 pub async fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
-    let adapter = instance
+    let first = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface,
@@ -29,6 +30,36 @@ pub async fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Su
         })
         .await
         .map_err(|e| format!("no GPU found: {e}"))?;
+    let why = match open(&first).await {
+        Ok((device, queue)) => return Ok((first, device, queue)),
+        Err(e) => e,
+    };
+    // The preferred GPU cannot be used (a driver that fails to start, or a translation layer listing a GPU
+    // it cannot open): try whatever else is there, real GPUs before software ones.
+    let skip = first.get_info();
+    let mut others = instance.enumerate_adapters(wgpu::Backends::all()).await;
+    others.sort_by_key(|a| match a.get_info().device_type {
+        wgpu::DeviceType::DiscreteGpu => 0,
+        wgpu::DeviceType::IntegratedGpu => 1,
+        wgpu::DeviceType::Other => 2,
+        wgpu::DeviceType::VirtualGpu => 3,
+        wgpu::DeviceType::Cpu => 4,
+    });
+    for adapter in others {
+        let info = adapter.get_info();
+        let same = (info.backend, info.device, &info.name) == (skip.backend, skip.device, &skip.name);
+        if same || surface.is_some_and(|s| !adapter.is_surface_supported(s)) {
+            continue;
+        }
+        if let Ok((device, queue)) = open(&adapter).await {
+            log::warn!("{} ({:?}) cannot be used: {why}. Using {} ({:?})", skip.name, skip.backend, info.name, info.backend);
+            return Ok((adapter, device, queue));
+        }
+    }
+    Err(why)
+}
+
+async fn open(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let lim = adapter.limits();
     if lim.max_storage_buffers_per_shader_stage < META.bindings - 1 {
         return Err(format!("this GPU allows {} storage buffers per shader, bummybend needs {}",
@@ -38,7 +69,7 @@ pub async fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Su
     // (BUMMY_NO_F16=1 forces the f32 path, to test what GPUs without f16 run)
     let no_f16 = std::env::var("BUMMY_NO_F16").is_ok_and(|v| v == "1");
     let feats = if no_f16 { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::SHADER_F16 };
-    let (device, queue) = adapter
+    adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("bummybend"),
             required_features: feats,
@@ -46,8 +77,7 @@ pub async fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Su
             ..Default::default()
         })
         .await
-        .map_err(|e| format!("could not open the GPU: {e}"))?;
-    Ok((adapter, device, queue))
+        .map_err(|e| format!("could not open the GPU: {e}"))
 }
 
 struct Sized {

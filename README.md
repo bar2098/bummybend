@@ -45,7 +45,7 @@ One codebase, one set of shaders, everywhere. Download from [Releases](../../rel
 |---|---|---|
 | Linux, Steam Deck | `bummybend-<version>-x86_64.AppImage` | Tested on a Steam Deck: USB3 capture card in at 1080p60, HDMI out, MIDI controller, 60 fps. The tests and the AppImage's self-test also pass on stock Ubuntu 22.04 (software Vulkan). |
 | macOS | `…-macos-arm64.zip`, `…-macos-x64.zip` | Apple silicon tested (M4). The Intel build passes the self-test under Rosetta; it has not run on an Intel Mac. Unsigned: the first time, right-click the app and choose **Open**. |
-| Windows | `…-windows-x64.zip` | Built and self-tested by CI. Not yet run on real hardware. |
+| Windows | `…-windows-x64.zip` | Passes the self-test under Wine (Vulkan). Not yet run on a real Windows machine, and the DirectX 12 path has not run at all. |
 | Android | `…-android-arm64.apk` | Tested on a Retroid Pocket 5: capture card read straight over USB, clean output on HDMI, MIDI controller. See [Android notes](#android-notes). |
 | iOS / iPadOS | `…-ios-unsigned.ipa` (for sideloading tools) | Runs on an iPhone 16 (sideloaded). Not yet run on an iPad. See [docs/ios.md](docs/ios.md). |
 
@@ -193,3 +193,8 @@ holds the GPU at full clock while bummybend runs.
 Stills and screenshots: *Stunning 4K Drone Footage of Mountain Landscape* by
 [Free Stock Footage](https://www.youtube.com/watch?v=AFikfSl1Xl0), licensed
 [CC BY](https://creativecommons.org/licenses/by/3.0/), bent by bummybend.
+
+Bundled software: the desktop packages carry [ffmpeg](https://ffmpeg.org) 6.1.1 (static builds from
+[ffmpeg-static](https://github.com/eugeneware/ffmpeg-static), GPL), which bummybend runs as a separate
+program; its licence text is inside each package. The phone apps carry
+[OpenH264](https://github.com/cisco/openh264) (Cisco, BSD 2-Clause), compiled from source.
